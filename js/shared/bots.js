@@ -19,6 +19,9 @@ import { BST, idealShot, handPoint, grabPoint, stepBall } from './ball.js';
 
 const { hypot, atan2, sin, cos, max, min, abs } = Math;
 
+/** Switches the oracles flip to prove they would notice (tools/match_check.mjs, bot_check.mjs). Never changed in play. */
+export const BOT_TUNING = { grab: true, antiClump: true };
+
 export function newBotMem(rnd) {
   const skill = 0.45 + rnd() * 0.4;
   return {
@@ -175,7 +178,7 @@ export function botInput(b, C, mem, rnd, view) {
       }
     }
     // Anti-clump: step away from any teammate closer than 3 m (unless going for a loose ball).
-    if (ourBall || theirBall || rank > 1) {
+    if (BOT_TUNING.antiClump && (ourBall || theirBall || rank > 1)) {
       for (const m of mates) {
         const d = dist2(m, { x: tx, z: tz });
         if (d < 3 && d > 1e-3) { tx += ((tx - m.x) / d) * (3 - d); tz += ((tz - m.z) / d) * (3 - d); }
@@ -184,7 +187,7 @@ export function botInput(b, C, mem, rnd, view) {
     tx = max(-12.8, min(12.8, tx)); tz = max(-26.3, min(26.3, tz));
     [x, z] = walk(b, tx, tz);
     // Grab: a ball that is not ours, within reach -- jump for it if it is high.
-    if (!ourBall && B.st !== BST.HELD && !(B.lk === seat && B.lkT > 0)) {
+    if (BOT_TUNING.grab && !ourBall && B.st !== BST.HELD && !(B.lk === seat && B.lkT > 0)) {
       const g = grabPoint(b);
       const dh = hypot(B.x - b.x, B.z - b.z), dy = B.y - g[1];
       const reach = (b.g ? BALL.grabR : BALL.grabRAir) - 0.1;

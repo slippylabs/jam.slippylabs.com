@@ -97,6 +97,7 @@ export const SHOT = {
   vMin: 8, vMax: 23,      // launch speed at 0% and 100%
   over: 1.2,              // above 100% the throw goes this much harder (red: too far)
   theta: 52 * Math.PI / 180, thetaMax: 78 * Math.PI / 180, thetaFree: 45 * Math.PI / 180,
+  entry: 42 * Math.PI / 180,   // a shot drops into the rim at least this steeply
   cone: 0.30,             // rad: aimed this close to the hoop, the throw snaps onto it
   winAbs: 0.9, winRel: 0.06,   // m/s either side of the perfect speed that still counts as perfect
   tap: 0.18,              // a press shorter than this...

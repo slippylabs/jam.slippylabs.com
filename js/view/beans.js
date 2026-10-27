@@ -74,7 +74,7 @@ export function makeBean(color, name, { me = false, look = null, team = -1 } = {
   // Name tag: a sprite that always faces the camera.
   const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTexture(name || ' ', { w: 256, h: 64, fg: me ? '#ffe066' : '#ffffff', font: '800 36px system-ui, sans-serif' }), depthTest: false, transparent: true }));
   tag.scale.set(1.9, 0.48, 1);
-  tag.position.y = 2.0;
+  tag.position.y = 2.4;      // above the ball a carrier holds overhead
   tag.renderOrder = 10;
   root.add(tag);
 

@@ -33,7 +33,7 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
   const pending = [];           // { seq, i } not yet acked
   let n = null, C = null, seq = 0, acc = 0, pred = null, prev = null, clk = null, goAt = 0;
   const err = { x: 0, y: 0, z: 0 };      // visual correction offset for my bean, decaying to 0
-  const stats = { corrections: 0, maxCorrection: 0, sent: 0, snaps: 0, big: [], throws: 0, throwExact: 0, throwErr: 0, ballJumps: 0, flightJumps: 0 };
+  const stats = { corrections: 0, maxCorrection: 0, teleports: 0, sent: 0, snaps: 0, big: [], throws: 0, throwExact: 0, throwErr: 0, ballJumps: 0, flightJumps: 0 };
   let live = false;
   // Per ball: the forward-simulated copy we draw, the record it came from, and a fading offset.
   const view = [];
@@ -103,7 +103,9 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
     if (pred) {
       const dx = pred.x - base.x, dy = pred.y - base.y, dz = pred.z - base.z;
       const e = Math.hypot(dx, dy, dz);
-      if (e > 0.02) { stats.corrections++; stats.maxCorrection = Math.max(stats.maxCorrection, e); }
+      // (Over 3 m is the room putting you somewhere -- a kickoff -- not a prediction error: counted apart.)
+      if (e > 3) stats.teleports++;
+      else if (e > 0.02) { stats.corrections++; stats.maxCorrection = Math.max(stats.maxCorrection, e); }
       if (e > 3 && stats.big.length < 8) stats.big.push({ e: +e.toFixed(2), room: [base.st, +base.x.toFixed(1), +base.z.toFixed(1)], mine: [pred.st, +pred.x.toFixed(1), +pred.z.toFixed(1)], pending: pending.length });
       if (e < 3) { err.x += dx; err.y += dy; err.z += dz; }
       if (prev) { prev.x += base.x - pred.x; prev.y += base.y - pred.y; prev.z += base.z - pred.z; prev.bt = base.bt - DT; }

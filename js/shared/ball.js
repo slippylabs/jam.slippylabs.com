@@ -24,6 +24,9 @@ export const BST = { LOOSE: 0, HELD: 1, SHOT: 2, PASS: 3, DEAD: 4 };
 /** sh flags: what kind of throw it was. */
 export const SH = { PERFECT: 1, TAP: 2, OVER: 4, PASS: 8 };
 
+/** Switches the oracles flip to prove they would notice (tools/ball_check.mjs CONTROLs). Never changed in play. */
+export const BALL_RULES = { downOnly: true, rescue: true };
+
 export const BFIELDS = ['st', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'bt', 'own', 'last', 'lt', 'tid', 'rcv', 'lk', 'lkT', 'sh', 'sx', 'sz', 'g'];
 const q4 = (v) => Math.round(v * 1e4) / 1e4;
 export function quantizeBall(B) { for (const k of BFIELDS) if (k !== 'bt') B[k] = q4(B[k]); return B; }
@@ -109,9 +112,9 @@ export function stepBall(B, C, dt = DT) {
       if (abs(B.vy) < 0.6) B.vy = max(B.vy, 0);
     }
     // A goal: down through a rim, inside it. (Coming up from below never counts.)
-    if (out.goal < 0 && B.vy < 0) {
+    if (out.goal < 0 && (B.vy < 0 || !BALL_RULES.downOnly)) {
       for (const H of C.hoops) {
-        if (!(py > H.y && B.y <= H.y)) continue;
+        if (!(py > H.y && B.y <= H.y) && !(!BALL_RULES.downOnly && py < H.y && B.y >= H.y)) continue;
         const u = (py - H.y) / (py - B.y);
         const cx = px + (B.x - px) * u, cz = pz + (B.z - pz) * u;
         if (hypot(cx - H.x, cz - H.z) <= H.r - 0.12) { out.goal = H.k; break; }
@@ -121,7 +124,7 @@ export function stepBall(B, C, dt = DT) {
   B.bt += dt;
   // The walls and roof hold it; if anything ever let it out, it comes back to the centre spot.
   const W = C.bounds;
-  if (abs(B.x) > W.x + 1 || abs(B.z) > W.z + 1 || B.y > W.y + 1 || B.y < C.floor) placeBall(B, 0, 4, 0, B.bt);
+  if (BALL_RULES.rescue && (abs(B.x) > W.x + 1 || abs(B.z) > W.z + 1 || B.y > W.y + 1 || B.y < C.floor)) placeBall(B, 0, 4, 0, B.bt);
   quantizeBall(B);
   return out;
 }
@@ -142,15 +145,20 @@ export function idealShot(C, tm, x, y, z, steep = SHOT.theta) {
   const A = aimPoint(C, tm, x, z);
   const dx = A[0] - x, dz = A[2] - z, d = hypot(dx, dz), dy = A[1] - y;
   const H = C.target(tm);
-  // The flattest arc from `steep` up that is still coming DOWN at the rim and clears its near edge
-  // (from close in, a 60-degree lob rises straight into the front of the rim).
-  const s = d - (H.r + 0.35);
+  // The flattest arc from `steep` up that comes down into the rim steeply enough (a ball 0.32 m round needs
+  // ~40 degrees to drop through a 0.68 m hoop clean) and clears the rim's near edge on the way (from close in,
+  // a 60-degree lob rises straight into the front of it).
+  const height = (s, th, v) => s * tan(th) - (BALL.g * s * s) / (2 * v * v * cos(th) ** 2);
+  const front = d - 0.1 - H.r;                 // the near tube, from the shooter (the aim point is 0.1 nearer)
   let theta = min(SHOT.thetaMax, max(steep, atan((2.4 * dy) / max(d, 1e-3)))), v = NaN;
-  for (; ; theta = min(SHOT.thetaMax, theta + 0.035)) {
+  for (; ; theta = min(SHOT.thetaMax, theta + 0.02)) {
     const den = 2 * cos(theta) ** 2 * (d * tan(theta) - dy);
     v = den > 1e-6 ? sqrt((BALL.g * d * d) / den) : NaN;
-    const clear = !(s > 0) || (Number.isFinite(v) && s * tan(theta) - (BALL.g * s * s) / (2 * v * v * cos(theta) ** 2) >= dy + 0.45);
-    if (clear || theta >= SHOT.thetaMax) break;
+    const ok = Number.isFinite(v)
+      && -(tan(theta) - (BALL.g * d) / (v * v * cos(theta) ** 2)) >= tan(SHOT.entry)
+      && (!(front - 0.3 > 0) || height(front - 0.3, theta, v) >= dy + 0.5)
+      && (!(front > 0) || height(front, theta, v) >= dy + 0.42);
+    if (ok || theta >= SHOT.thetaMax) break;
   }
   return { v, theta, yaw: atan2(dx, dz), d, p: (v - SHOT.vMin) / (SHOT.vMax - SHOT.vMin) };
 }

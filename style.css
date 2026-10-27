@@ -130,9 +130,9 @@ body.pad-nav button:focus, body.pad-nav summary:focus, body.pad-nav a:focus { ou
 .touch .tb-jump { right: max(18px, env(safe-area-inset-right)); bottom: max(26px, env(safe-area-inset-bottom)); background: var(--lemon); width: 86px; height: 86px; }
 .touch .tb-act { right: max(116px, calc(env(safe-area-inset-right) + 98px)); bottom: max(20px, env(safe-area-inset-bottom)); background: #ffcf33; width: 80px; height: 80px; }
 .touch .tb-pass { right: max(28px, calc(env(safe-area-inset-right) + 10px)); bottom: max(124px, calc(env(safe-area-inset-bottom) + 106px)); background: var(--mint); width: 64px; height: 64px; font-size: 14px; }
-.touch .tb-dodge { right: max(196px, calc(env(safe-area-inset-right) + 178px)); bottom: max(28px, env(safe-area-inset-bottom)); background: var(--sky); width: 60px; height: 60px; font-size: 13px; opacity: 0.35; }
+.touch .tb-dodge { right: max(180px, calc(env(safe-area-inset-right) + 162px)); bottom: max(118px, calc(env(safe-area-inset-bottom) + 100px)); background: var(--sky); width: 54px; height: 54px; font-size: 12px; opacity: 0.35; }
 .touch.can-dodge .tb-dodge { opacity: 1; }
-.touch .tb-cam { right: max(12px, env(safe-area-inset-right)); top: max(64px, calc(env(safe-area-inset-top) + 56px)); bottom: auto; width: 52px; height: 52px; font-size: 12px; background: #fff; }
+.touch .tb-cam { right: max(34px, calc(env(safe-area-inset-right) + 16px)); bottom: max(206px, calc(env(safe-area-inset-bottom) + 188px)); width: 52px; height: 52px; font-size: 12px; background: #fff; }
 /* The tackle button and the HUD ring fill back up over the cooldown: --tackle runs 1 (just used) -> 0 (ready). */
 .touch .tb-tackle { right: max(108px, calc(env(safe-area-inset-right) + 90px)); bottom: max(112px, calc(env(safe-area-inset-bottom) + 94px)); width: 64px; height: 64px; font-size: 13px;
   background: conic-gradient(rgba(255, 255, 255, 0.75) calc(var(--tackle, 0) * 360deg), var(--pink) 0); }
@@ -195,6 +195,11 @@ table.rows .dot { width: 16px; height: 22px; border-radius: 8px; border: 2px sol
 table.rows tr.t0 td:first-child { box-shadow: inset 5px 0 0 var(--pink-team); }
 table.rows tr.t1 td:first-child { box-shadow: inset 5px 0 0 var(--blue-team); }
 body[data-touch="1"] .tackle-ring { display: none; }
+/* On a touch screen the bottom of the screen is the controls': messages go up under the scoreboard. */
+body[data-touch="1"] .toasts { top: max(104px, calc(env(safe-area-inset-top) + 96px)); bottom: auto; left: 12px; max-width: min(300px, 60vw); }
+body[data-touch="1"] .charge { bottom: auto; top: max(150px, calc(env(safe-area-inset-top) + 142px)); }
+body[data-touch="1"] .prompt { top: 34%; }
+@media (max-width: 480px) { .teams { grid-template-columns: minmax(0, 1fr); } }
 
 .loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 28px; font-weight: 900; background: rgba(255, 227, 244, 0.85); z-index: 8; }
 .fps { position: fixed; left: 8px; top: 8px; margin: 0; font: 12px ui-monospace, monospace; background: rgba(0, 0, 0, 0.55); color: #fff; padding: 4px 6px; border-radius: 6px; z-index: 9; }

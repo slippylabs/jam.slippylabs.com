@@ -30,7 +30,7 @@ import { SEATS, TEAM_SIZE, DT, TIMING, TEAMS, COLORS, BOT_NAMES, EV, ST, BALL, M
 import { rand, seedOf, shuffle } from './rng.js';
 import { getArena, ARENA_IDS } from './arenas/index.js';
 import { newBean, stepBean, cleanInput, maskInput, separate, pack, NO_INPUT, tackleTarget, tackleHit, placeAt } from './physics.js';
-import { BST, SH, newBall, placeBall, stepBall, packBall, holdBall, launchShot, launchPass, popBall, dunkHoop, inReach, handPoint } from './ball.js';
+import { BST, SH, newBall, placeBall, stepBall, packBall, holdBall, launchShot, launchPass, popBall, dunkHoop, inReach, handPoint, grabPoint } from './ball.js';
 import { botInput, newBotMem } from './bots.js';
 import { cleanLook, botLook, EMPTY_LOOK } from './cosmetics.js';
 
@@ -233,16 +233,13 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       for (let k = 0; k < M.balls.length; k++) {
         const X = M.balls[k];
         if (X.st === BST.HELD || X.st === BST.DEAD || (X.lk === s && X.lkT > 0)) continue;
-        let take = false;
-        if (b.gw > 0) { const at = ballAt(k, Math.max(b.bt, r.t - BALL.rewind)); take = inReach(b, at.x, at.y, at.z); }
-        if (!take && X.st === BST.PASS && X.rcv === s) { const h = handPoint(b); take = Math.hypot(h[0] - X.x, h[1] - X.y, h[2] - X.z) <= BALL.catchR; }
-        if (!take) continue;
-        const was = X.st, from = X.last, fromTeam = X.lt;
-        holdBall(X, b, s, r.t);
-        X.tid++;
-        b.hb = 1; b.gw = 0; b.ca = 0; b.ch = 0; b.ev |= EV.CATCH;
-        if ((was === BST.PASS || was === BST.SHOT) && fromTeam >= 0 && fromTeam !== b.tm) { stat(s, 'steals'); r.events.push({ ev: 'intercept', seat: s, from, block: was === BST.SHOT }); }
-        else if (was === BST.PASS && from !== s) r.events.push({ ev: 'catch', seat: s, from });
+        if (b.gw <= 0) continue;
+        const at = ballAt(k, Math.max(b.bt, r.t - BALL.rewind));
+        if (!inReach(b, at.x, at.y, at.z)) continue;
+        // Not taken yet: every bean moves first, then the nearest hand gets it (resolveGrabs).
+        const g = grabPoint(b), d = Math.hypot(g[0] - at.x, g[1] - at.y, g[2] - at.z);
+        const c = M.claims[k];
+        if (!c || d < c.d || (d === c.d && s < c.s)) M.claims[k] = { s, d };
         break;
       }
     }
@@ -258,6 +255,17 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     if (b.pc > pc0) r.events.push({ ev: 'call', seat: s });
   }
 
+  /** Seat s's bean b takes ball k into its hands: a grab, an interception, a block or a catch. */
+  function take(s, b, k) {
+    const M = r.match, X = M.balls[k];
+    const was = X.st, from = X.last, fromTeam = X.lt;
+    holdBall(X, b, s, r.t);
+    X.tid++;
+    b.hb = 1; b.gw = 0; b.ca = 0; b.ch = 0; b.ev |= EV.CATCH;
+    if ((was === BST.PASS || was === BST.SHOT) && fromTeam >= 0 && fromTeam !== b.tm) { stat(s, 'steals'); r.events.push({ ev: 'intercept', seat: s, from, block: was === BST.SHOT }); }
+    else if (was === BST.PASS && from !== s) r.events.push({ ev: 'catch', seat: s, from });
+  }
+
   /** One tick of a free ball: on its own clock, recording where it was, scoring if it drops through a rim. */
   function advanceBall(k) {
     const M = r.match, B = M.balls[k];
@@ -269,10 +277,15 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     return res;
   }
 
+  // The order beans are stepped in: the teams take turns going first, tick by tick, so neither is always
+  // first to a loose ball or a tackle (in seat order Pink won 100-62 over twenty bot matches).
+  const ORDERS = [[0, 3, 1, 4, 2, 5], [3, 0, 4, 1, 5, 2]];
+  let tickN = 0;
   function stepLive() {
     const M = r.match;
     const cache = {};      // the bots' shared look-ahead for this tick (where each ball comes down)
-    for (let s = 0; s < SEATS; s++) {
+    M.claims = [];
+    for (const s of ORDERS[tickN++ & 1]) {
       const b = M.beans[s], e = M.entrants[s];
       if (!b) continue;
       if (e.kind === 'bot') {
@@ -285,6 +298,12 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       while (q.length && b.bt < r.t + LEAD && n < 4) { const it = q.shift(); stepOne(s, b, it.i); M.ack[s] = it.seq; n++; }
       while (b.bt < r.t - MAXLAG) stepOne(s, b, NO_INPUT);
     }
+    // Grabs: each ball to the nearest hand that reached for it this tick (lower seat on a dead heat).
+    M.claims.forEach((c, k) => {
+      if (!c) return;
+      const b = M.beans[c.s], X = M.balls[k];
+      if (b && !b.hb && X.st !== BST.HELD && X.st !== BST.DEAD) take(c.s, b, k);
+    });
     separate(M.beans.filter(Boolean));
     // Held balls ride their carriers; the rest fly on their own clocks up to now.
     for (let k = 0; k < M.balls.length; k++) {
@@ -299,7 +318,21 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       } else if (B.st === BST.DEAD) {
         if (B.y > 0.5 && r.phase !== 'kick') { B.y = Math.max(0.5, B.y + B.vy * DT); B.vy -= BALL.g * DT; }
         B.bt = r.t;
-      } else while (B.bt < r.t - 1e-6) advanceBall(k);
+      } else {
+        while (B.bt < r.t - 1e-6) advanceBall(k);
+        // A loose ball sitting still up off the floor is wedged somewhere: nudge it back toward the pitch.
+        B._still = B.st === BST.LOOSE && B.y > 1.0 && Math.hypot(B.vx, B.vy, B.vz) < 0.25 ? (B._still || 0) + DT : 0;
+        if (B._still > 1) { B.vx = -Math.sign(B.x) * 2.5; B.vz = -Math.sign(B.z) * 2.5; B.vy = 1.5; B._still = 0; B.tid++; }
+      }
+    }
+    // A pass arriving: its receiver catches it, whether or not their browser sent anything this tick.
+    for (let k = 0; k < M.balls.length; k++) {
+      const X = M.balls[k];
+      if (X.st !== BST.PASS || X.rcv < 0) continue;
+      const c = M.beans[X.rcv];
+      if (!c || c.hb || c.st !== ST.RUN) continue;
+      const h = handPoint(c);
+      if (Math.hypot(h[0] - X.x, h[1] - X.y, h[2] - X.z) <= BALL.catchR) take(X.rcv, c, k);
     }
     // Every bean's hands agree with the balls: nobody holds what the room says they do not.
     for (let s = 0; s < SEATS; s++) {
@@ -430,7 +463,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
         const B = M.balls[0];
         if (B.st === BST.HELD && B.own >= 0 && M.beans[B.own]) M.beans[B.own].hb = 0;
         holdBall(B, M.beans[s], s, r.t); B.tid++; M.beans[s].hb = 1;
-        if (r.phase === 'kick') { M.goAt = r.t; r.events.push({ ev: 'kickoff' }); setPhase('play'); }
+        if (r.phase === 'kick') { M.goAt = Math.min(r.t, M.beans[s].bt); r.events.push({ ev: 'kickoff' }); setPhase('play'); }
         return null;
       }
       case 'testScore':

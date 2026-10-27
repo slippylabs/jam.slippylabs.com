@@ -32,6 +32,9 @@ const tint = {
 
 /** A ramp across x: its top runs from (x0, top0) to (x1, top1), d long in z, centred on z. */
 function rampX(z, x0, top0, x1, top1, d, o = {}) {
+  // Always from the lower x up: given right-to-left, the roll came out ~150 degrees and the slab sat upside
+  // down ABOVE its slope (the -x bleachers were raised wedges until arena_check's raycast caught one).
+  if (x1 < x0) [x0, top0, x1, top1] = [x1, top1, x0, top0];
   const h = o.h ?? 1;
   const a = atan2(top1 - top0, x1 - x0), L = hypot(x1 - x0, top1 - top0);
   const xm = (x0 + x1) / 2, ym = (top0 + top1) / 2;
@@ -61,7 +64,7 @@ function arcWall(cx, cz, r, a0, a1, n, h, o = {}) {
 }
 
 /** The pink half. `T` = the colours of the team whose half it is. */
-function half(T, team) {
+function half(T, team, rimR) {
   const P = [];
   const gz = -WALL.z / 2;
   // The ground under everything (the walls stand on it), and the grass of this half.
@@ -85,15 +88,18 @@ function half(T, team) {
   P.push(box(0, RIM.y + 1.3, -(RIM.z + 1.55), 0.3, 0.3, 1.0, { color: T.dark, tag: 'support' }));
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * 2 * PI;
-    P.push(ball(RIM.r * cos(a), RIM.y, -RIM.z + RIM.r * sin(a), 0.07, { only: 'ball', mat: 'rim', hidden: true, tag: 'rim' }));
+    P.push(ball(rimR * cos(a), RIM.y, -RIM.z + rimR * sin(a), 0.07, { only: 'ball', mat: 'rim', hidden: true, tag: 'rim' }));
   }
   // The corners beside the alcove slope up to the statues, so a loose ball always rolls back into play
   // (a flat corner was a trap: the ball settled behind the pedestal). An inflatable bean on top of each.
   for (const s of [-1, 1]) {
-    P.push(ramp(s * 9.95, -(RIM.z - 3), 0, -(WALL.z + 0.2), 2.6, 7.1, { h: 3, color: '#e6c9a0', tag: 'corner' }));
-    const top = rampTop(-(RIM.z - 3), 0, -(WALL.z + 0.2), 2.6, -25.6);
-    P.push(post(s * 9.9, top + 1.6, -25.6, 1.0, 3.2, { hidden: true, tag: 'statue', color: team === 0 ? TEAMS[0].color : TEAMS[1].color }));
-    P.push(ball(s * 9.9, top + 3.2, -25.6, 1.0, { hidden: true }));
+    // (kit ramp() runs from z0 UP to z1 > z0: given the other way round it pitched the block ~155 degrees, its
+    // solid ABOVE the slope -- tall blocks with a slot under them that wedged the ball.)
+    P.push(ramp(s * 9.95, -(WALL.z + 0.2), 2.6, -(RIM.z - 3), 0, 7.1, { h: 3, color: '#e6c9a0', tag: 'corner' }));
+    // (A full metre clear of the end wall: at 0.4 m a ball wedged between statue and wall, up in the air.)
+    const top = rampTop(-(RIM.z - 3), 0, -(WALL.z + 0.2), 2.6, -25.0);
+    P.push(post(s * 9.9, top + 1.6, -25.0, 1.0, 3.2, { hidden: true, tag: 'statue', color: team === 0 ? TEAMS[0].color : TEAMS[1].color }));
+    P.push(ball(s * 9.9, top + 3.2, -25.0, 1.0, { hidden: true }));
   }
 
   // Bleachers up to a terrace along both touchlines.
@@ -124,20 +130,22 @@ function mirror(a) {
   if (a.motion?.type === 'spin') m.motion = { ...a.motion, px: -a.motion.px, pz: -a.motion.pz };
   return m;
 }
-export function stadiumDef() {
-  const pink = half(tint[0], 0);
-  const blue = half(tint[1], 1).map(mirror);
+/** The stadium. `rimR` is for the oracles' CONTROL variants only (a rim too small to score through). */
+export function stadiumDef({ rimR = RIM.r } = {}) {
+  const pink = half(tint[0], 0, rimR);
+  const blue = half(tint[1], 1, rimR).map(mirror);
   return {
     id: 'stadium', name: 'Jam Stadium', blurb: 'Crown Jam\'s arena: hoops at both ends, pads and walkways between',
     pieces: [...pink, ...blue],
     bounds: WALL,
     pitch: PITCH,
     hoops: [
-      { x: 0, y: RIM.y, z: -RIM.z, r: RIM.r, team: 0 },
-      { x: 0, y: RIM.y, z: RIM.z, r: RIM.r, team: 1 },
+      { x: 0, y: RIM.y, z: -RIM.z, r: rimR, team: 0 },
+      { x: 0, y: RIM.y, z: RIM.z, r: rimR, team: 1 },
     ],
-    // Kickoff spots for Pink (z < 0); Blue's are the mirror image.
-    kick: [[-3.5, 0.05, -6], [0, 0.05, -7.5], [3.5, 0.05, -6]],
+    // Kickoff spots for Pink (z < 0); Blue's are the mirror image. Three abreast just off the centre circle,
+    // clear of the walkway and the discs.
+    kick: [[-2.5, 0.05, -4.5], [0, 0.05, -5], [2.5, 0.05, -4.5]],
     floor: -6,
     theme: { skyTop: '#5aa9ff', skyHorizon: '#ffd9f2', fog: '#f6e9ff' },
   };

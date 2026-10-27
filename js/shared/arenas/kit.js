@@ -22,6 +22,8 @@ export const ball = (x, y, z, r, o = {}) => ({ shape: 'sph', x, y, z, r, ...o })
 
 /** A straight ramp from (z0, top0) up or down to (z1, top1), w wide: a pitched slab whose top face runs between them. */
 export function ramp(x, z0, top0, z1, top1, w, o = {}) {
+  // Either way round (Tumble only ever ran them toward +z: given z1 < z0 the slab came out upside down).
+  if (z1 < z0) [z0, top0, z1, top1] = [z1, top1, z0, top0];
   const h = o.h ?? 1.5;
   const dz = z1 - z0, dy = top1 - top0;
   const L = hypot(dz, dy);

@@ -1,241 +1,145 @@
 #!/usr/bin/env node
-// The bean physics, checked by PLAYING it: every check starts a bean at a
-// spawn and touches nothing but the input struct -- no check sets a velocity
-// or a position by hand (Skate Park's lesson: oracles that staged the skater
-// never noticed there was no way to get going).
+// The bean, against numbers: the jump and the double jump (and that only the double jump -- or a pad --
+// gets the ball over the rim), the air dodge only after the double jump, the carrier's slower run,
+// the walkway, disc and apron lips a runner crosses without jumping, the spinning disc carrying a
+// standing bean, the bumper's side kick, and replay determinism. Each claim has a CONTROL.
 //
-//   node tools/physics_check.mjs            unit checks + the pilot plays every course (12 seeds)
-//   node tools/physics_check.mjs --quick    4 seeds
-//
-// Then the CONTROL: the same pilot on a copy of each course with the first gap
-// after checkpoint 1 widened by 6 m (past jump + dive range). It must fail to
-// get past that gap on every seed, or "the pilot finishes" proves nothing.
+//   node tools/physics_check.mjs
 
-import { compileCourse } from '../js/shared/course.js';
-import { getCourse, COURSE_IDS } from '../js/shared/courses/index.js';
-import candyDef from '../js/shared/courses/candy.js';
-import { newBean, stepBean, cleanInput, pack, unpack, quantize } from '../js/shared/physics.js';
-import { botInput, newBotMem } from '../js/shared/bots.js';
-import { pose, velocityAt } from '../js/shared/geom.js';
-import { rand, seedOf } from '../js/shared/rng.js';
-import { PHYS, ST, BTN, EV, DT } from '../js/shared/rules.js';
+import { check, control, done, beanAt, drive, variant, A, BTN, DT } from './lib.mjs';
+import { pack, unpack, stepBean, cleanInput } from '../js/shared/physics.js';
+import { handPoint } from '../js/shared/ball.js';
+import { PHYS, ST, EV } from '../js/shared/rules.js';
+import { RIM } from '../js/shared/arenas/stadium.js';
 
-const QUICK = process.argv.includes('--quick');
-let fails = 0, passes = 0;
-const check = (ok, msg) => { if (ok) passes++; else { fails++; console.log(`FAIL ${msg}`); } };
-const near = (a, b, tol) => Math.abs(a - b) <= tol;
-const C = getCourse('candy');
-const IN = (x = 0, z = 0, b = 0) => cleanInput({ x, z, b });
+console.log('physics_check');
+const open = [0, -14];          // a clear patch of grass in Pink's half
 
-function run(b, frames, inp, Cc = C) { for (let k = 0; k < frames; k++) stepBean(b, typeof inp === 'function' ? inp(k, b) : inp, Cc); return b; }
-
-// ---- running
-{
-  const b = newBean(C, 0, 0);
-  run(b, 30, IN(0, 1));
-  check(near(b.vz, PHYS.run, 0.01) && b.g === 1, `run: full speed and grounded after 1 s (vz ${b.vz}, g ${b.g})`);
-  const b2 = newBean(C, 0, 0);
-  run(b2, 10, IN(0, 0));
-  check(b2.g === 1 && near(b2.vx, 0, 1e-9) && near(b2.vz, 0, 1e-9), 'stand: no input, no drift');
-}
-// ---- jumping: apex, airtime, distance
-{
-  const b = newBean(C, 1, 0);
-  run(b, 10, IN());
-  let top = b.y, t = 0, left = false;
+// ---- jump and double jump
+function apex(doubleJump, C = A) {
+  const b = beanAt(...open, { C });
+  drive(b, 3, {}, C);
   const y0 = b.y;
-  for (let k = 0; k < 60; k++) {
-    stepBean(b, IN(0, 0, k < 2 ? BTN.JUMP : 0), C);
-    top = Math.max(top, b.y);
-    if (!b.g) { left = true; t += DT; } else if (left) break;
-  }
-  check(near(top - y0, 1.62, 0.08), `jump apex ${(top - y0).toFixed(3)} m (want ~1.62)`);
-  check(near(t, 0.72, 0.07), `jump airtime ${t.toFixed(3)} s (want ~0.72)`);
+  let top = 0, djDone = false;
+  drive(b, 60, (bb, k) => {
+    const djNow = doubleJump && !djDone && k > 2 && bb.vy < 1.0;
+    if (djNow) djDone = true;
+    return { b: k === 0 || djNow ? BTN.JUMP : 0 };
+  }, C, (bb) => { top = Math.max(top, bb.y - y0); });
+  return top;
 }
-function runningJump(dive) {
-  const b = newBean(C, 1, 0);
-  run(b, 30, IN(0, 1));
-  const z0 = b.z;
-  let k = 0, z1 = null, wasAir = false;
-  for (; k < 90; k++) {
-    let btn = k < 2 ? BTN.JUMP : 0;
-    if (dive && k >= 8 && k < 10) btn |= BTN.DIVE;
-    stepBean(b, IN(0, 1, btn), C);
-    if (!b.g) wasAir = true;
-    else if (wasAir) { z1 = b.z; break; }
-  }
-  return z1 === null ? null : z1 - z0;
-}
+const a1 = apex(false), a2 = apex(true);
+check(a1 > 1.5 && a1 < 1.72, 'single jump apex ~1.62 m', a1.toFixed(3));
+check(a2 > 2.75 && a2 < 3.2, 'double jump apex ~2.95 m', a2.toFixed(3));
+// The ball rides 1.62 m above the feet: only the double jump puts it over the rim (from the 0.2 m apron too).
+check(a1 + 0.2 + 1.62 < RIM.y + 0.05, 'a single jump (even off the apron) leaves the ball under the rim', (a1 + 0.2 + 1.62).toFixed(2));
+check(a2 + 1.62 > RIM.y + 0.3, 'a double jump lifts the ball over the rim', (a2 + 1.62).toFixed(2));
+// CONTROL: the double jump switched off (djV 0) must not reach.
+{ const save = PHYS.djV; PHYS.djV = 0; const a = apex(true); PHYS.djV = save; control(a + 1.62 < RIM.y + 0.05, `no double jump -> no dunk height (${(a + 1.62).toFixed(2)})`); }
+// A second double jump does nothing.
 {
-  const d = runningJump(false), dd = runningJump(true);
-  check(d !== null && d > 4.6 && d < 5.8, `running jump covers ${d?.toFixed(2)} m (want ~5.2)`);
-  check(dd !== null && dd - d > 1.2, `a dive at the apex stretches the jump to ${dd?.toFixed(2)} m (+${(dd - d).toFixed(2)})`);
-}
-// ---- jump buffer and coyote time
-{
-  const b = newBean(C, 1, 0);
-  run(b, 10, IN());
-  run(b, 2, IN(0, 0, BTN.JUMP));
-  run(b, 1, IN());
-  let k = 0;
-  while (!b.g && k < 60) { stepBean(b, IN(), C); k++; if (b.vy < 0 && b.y < 0.25 && !b.g) break; }
-  stepBean(b, IN(0, 0, BTN.JUMP), C);    // pressed just before touching down
-  let jumped = false;
-  for (let j = 0; j < 8; j++) { stepBean(b, IN(), C); if (b.vy > 5) jumped = true; }
-  check(jumped, 'jump buffer: a press just before landing jumps on landing');
-}
-{
-  // Run off the side of the start pad (x = 13 is its edge), press jump a tick after leaving it.
-  const b = newBean(C, 3, 0);
-  let off = -1;
-  for (let k = 0; k < 120; k++) { stepBean(b, IN(-1, 0), C); if (!b.g && b.st === ST.RUN && b.vy <= 0) { off = k; break; } }
-  stepBean(b, IN(-1, 0, BTN.JUMP), C);
-  check(off >= 0 && b.vy > 5, `coyote time: a jump just after running off the edge still jumps (vy ${b.vy})`);
-}
-// ---- falling out: poof, then the checkpoint
-{
-  const b = newBean(C, 2, 0);
-  let poofAt = -1, back = -1;
-  for (let k = 0; k < 300; k++) {
-    b.ev = 0;
-    stepBean(b, IN(-1, 0), C);
-    if ((b.ev & EV.POOF) && poofAt < 0) poofAt = k;
-    if (poofAt >= 0 && (b.ev & EV.SPAWN)) { back = k; break; }
-  }
-  const s = C.spawn(0, 2);
-  check(poofAt > 0 && back > poofAt && near((back - poofAt) * DT, PHYS.poof, 0.07), `fall out -> poof -> back after ${((back - poofAt) * DT).toFixed(2)} s`);
-  check(near(b.x, s.x, 1e-3) && near(b.z, s.z, 1e-3), 'respawn at the checkpoint grid');
-}
-// ---- jelly bounce: the finale's middle pad, from the last checkpoint, must put you on the finish tier
-{
-  const last = C.cps.length - 1;
-  const pad = C.prims.filter((p) => p.mat === 'bounce' && Math.abs(p.rest.x) < 0.1).pop();
-  const b = newBean(C, 1, 0);
-  b.cp = last; b.st = ST.POOF; b.tt = PHYS.poof;     // the respawn path places it at the last checkpoint; only inputs from here
-  stepBean(b, IN(), C);
-  let peak = 0, boing = false;
-  for (let k = 0; k < 150; k++) {
-    b.ev = 0;
-    stepBean(b, IN(0, 1), C);
-    if (b.ev & EV.BOING) boing = true;
-    if (boing) peak = Math.max(peak, b.vy);
-    if (b.done) break;
-  }
-  check(boing && near(peak, pad.pow, 0.6), `jelly pad launches at ${peak.toFixed(2)} m/s (pow ${pad.pow})`);
-  check(b.done === 1, 'running straight over the finale pad lands you on the finish tier and over the line');
-}
-// ---- carried by a spinning disc; knocked flat by a sweeper, and up again
-{
-  const disc = C.prims.find((p) => p.shape === 'cyl' && p.motion?.type === 'spin' && p.r > 4);
-  const P = pose(disc, 10);
-  const v = velocityAt(disc, P, 10, 1 / 60, P.c[0] + 3, P.c[1] + disc.hh, P.c[2], 99);
-  check(near(Math.hypot(v[0], v[2]), Math.abs(disc.motion.w) * 3, 0.05), `a spinning disc's surface moves at w*r (${Math.hypot(v[0], v[2]).toFixed(3)})`);
-}
-{
-  // Stand still in sweeper bowl A until the bar comes round.
-  const b = newBean(C, 0, 0);
-  for (let k = 0; k < 200 && b.z < 30; k++) stepBean(b, IN((-4 - b.x) * 0.3, 1), C);
-  let hit = -1, up = -1;
-  for (let k = 0; k < 30 * 12; k++) {
-    b.ev = 0;
-    stepBean(b, IN(), C);
-    if ((b.ev & EV.HIT) && hit < 0) hit = k;
-    if (hit >= 0 && b.st === ST.RUN && up < 0 && b.st !== ST.POOF) { up = k; break; }
-  }
-  check(hit >= 0, 'a bean standing in the sweeper bowl gets hit by the bar');
-  check(up > hit && (up - hit) * DT < 3.5, `knocked flat, up again in ${((up - hit) * DT).toFixed(2)} s`);
-}
-// ---- determinism and the wire
-{
-  const seq = [];
-  const o = { rs: seedOf(9) };
-  for (let k = 0; k < 900; k++) seq.push(IN(rand(o) * 2 - 1, rand(o) * 1.4 - 0.2, rand(o) < 0.1 ? BTN.JUMP : rand(o) < 0.03 ? BTN.DIVE : 0));
-  const a = newBean(C, 4, 0), b = newBean(C, 4, 0);
-  for (const i of seq) stepBean(a, i, C);
-  for (const i of seq) stepBean(b, i, C);
-  check(JSON.stringify(pack(a)) === JSON.stringify(pack(b)), 'same inputs, same bean');
-  // The prediction premise: a bean rebuilt from its wire record steps exactly like the original.
-  const c = newBean(C, 4, 0);
-  let same = true;
-  for (const i of seq) {
-    const r = unpack(JSON.parse(JSON.stringify(pack(c))));
-    stepBean(c, i, C); stepBean(r, i, C);
-    if (JSON.stringify(pack(c)) !== JSON.stringify(pack(r))) { same = false; break; }
-  }
-  check(same, 'a bean rebuilt from the wire steps identically (prediction replays exactly)');
-  const q = quantize({ ...unpack(pack(a)) });
-  check(JSON.stringify(pack(q)) === JSON.stringify(pack(a)), 'the state is already at wire precision');
+  const b = beanAt(...open); drive(b, 3);
+  // One jump, then jump pressed again and again while still in the air (~0.7 s up there).
+  let djs = 0;
+  drive(b, 18, (bb, k) => ({ b: k === 0 || (k >= 4 && k % 2 === 0) ? BTN.JUMP : 0 }), A, (bb) => { if (bb.ev & EV.DJUMP) djs++; bb.ev = 0; });
+  check(djs === 1, 'one double jump per time in the air', djs);
 }
 
-// ---- the replay premise on every course, through belts, wind and drop tiles: the pilot runs it, and at
-// every tick a bean rebuilt from its wire record must step exactly like the original
-for (const id of COURSE_IDS) {
-  const Cc = getCourse(id);
-  const o = { rs: seedOf(77) }, rnd = () => rand(o);
-  const b = newBean(Cc, 2, 0), mem = newBotMem(rnd);
-  mem.skill = 0.97;
-  let same = true, k = 0, maxZ = 0;
-  for (; k < 30 * 200 && !b.done; k++) {
-    const i = cleanInput(botInput(b, Cc, mem, rnd));
-    const r = unpack(JSON.parse(JSON.stringify(pack(b))));
-    stepBean(b, i, Cc); stepBean(r, i, Cc);
-    maxZ = Math.max(maxZ, b.z);
-    if (JSON.stringify(pack(b)) !== JSON.stringify(pack(r))) { same = false; break; }
-  }
-  check(same && maxZ > Cc.length * 0.6, `${id}: a bean rebuilt from the wire steps identically all the way down the course (${k} ticks, to z ${maxZ.toFixed(0)})`);
-}
-
-// ---- the bean clock keeps time: five minutes of ticks are five minutes (rounding it once lost 0.3 s)
+// ---- the air dodge: only after the double jump
 {
-  const b = newBean(C, 0, 0);
-  for (let k = 0; k < 9000; k++) stepBean(b, IN(), C);
-  check(Math.abs(b.bt - 300) < 1e-6, `bean clock after 9000 ticks: ${b.bt} (want 300)`);
+  const b = beanAt(...open); drive(b, 3);
+  drive(b, 2, { b: BTN.DODGE });
+  check(b.st === ST.RUN, 'a dodge on the ground does nothing');
+  const c = beanAt(...open); drive(c, 3);
+  drive(c, 6, (bb, k) => ({ b: k === 0 ? BTN.JUMP : k === 4 ? BTN.DODGE : 0 }));
+  check(c.st === ST.RUN, 'a dodge after a single jump does nothing');
+  const d = beanAt(...open); drive(d, 3);
+  drive(d, 10, (bb, k) => ({ z: 1, b: k === 0 ? BTN.JUMP : k === 6 ? BTN.JUMP : k === 8 ? BTN.DODGE : 0 }));
+  check(d.st === ST.DIVE && d.dd === 1, 'a dodge after the double jump lunges');
 }
 
-// ---- the pilot plays every course, and the control must fail
-function pilot(Cc, seed, limit = 420) {
-  const o = { rs: seedOf(seed) };
-  const rnd = () => rand(o);
-  const b = newBean(Cc, seed % 12, 0);
-  const mem = newBotMem(rnd);
-  mem.skill = 0.97;
-  let maxCp = 0;
-  for (let k = 0; k < limit * 30; k++) {
-    stepBean(b, cleanInput(botInput(b, Cc, mem, rnd)), Cc);
-    if (!Number.isFinite(b.x + b.y + b.z)) return { done: false, nan: true, cp: maxCp };
-    maxCp = Math.max(maxCp, b.cp);
-    if (b.done) return { done: true, t: k * DT, cp: maxCp };
-  }
-  return { done: false, cp: maxCp };
+// ---- carrying: a little slower
+{
+  const run = (hb) => { const b = beanAt(-5, -14); b.hb = hb; drive(b, 3); drive(b, 45, { z: 1 }); return Math.hypot(b.vx, b.vz); };
+  const v0 = run(0), v1 = run(1);
+  check(Math.abs(v0 - PHYS.run) < 0.05, 'top speed 7.2 m/s', v0.toFixed(2));
+  check(Math.abs(v1 - PHYS.run * PHYS.carry) < 0.05, 'with the ball 94% of it', v1.toFixed(2));
 }
-const SEEDS = QUICK ? 4 : 12;
-for (const id of COURSE_IDS) {
-  const Cc = getCourse(id);
-  const res = [];
-  for (let s = 1; s <= SEEDS; s++) res.push(pilot(Cc, s));
-  const done = res.filter((r) => r.done);
-  const times = done.map((r) => r.t).sort((a, b) => a - b);
-  console.log(`${id}: pilot finished ${done.length}/${SEEDS}, times ${times.map((t) => t.toFixed(0)).join(' ')}`);
-  check(!res.some((r) => r.nan), `${id}: no NaN`);
-  check(done.length >= Math.ceil(SEEDS * 0.75), `${id}: the pilot finishes at least 3 runs in 4 (${done.length}/${SEEDS})`);
-  check(times.length && times[Math.floor(times.length / 2)] > 60, `${id}: the median run is longer than a minute -- a long race (${times[Math.floor(times.length / 2)]?.toFixed(0)} s)`);
+
+// ---- lips a runner crosses without jumping: across the S walkway, onto the apron, onto a centre disc
+function crosses(from, to, ticks, C = A) {
+  const b = beanAt(...from, { C }); drive(b, 3, {}, C);
+  const dx = to[0] - from[0], dz = to[1] - from[1], m = Math.hypot(dx, dz);
+  drive(b, ticks, { x: dx / m, z: dz / m }, C);
+  return Math.hypot(b.x - from[0], b.z - from[1]) / m;
+}
+const walkCross = crosses([-8.5, -3], [-1.5, -3], 40);
+check(walkCross > 0.95, 'a runner crosses the walkway (0.2 m lip) without jumping', walkCross.toFixed(2));
+check(crosses([0, -14], [0, -21], 45) > 0.95, 'a runner climbs onto the apron', crosses([0, -14], [0, -21], 45).toFixed(2));
+{
+  const b = beanAt(5.5, -5.5); drive(b, 3);
+  let on = 0;
+  drive(b, 20, { z: 1 }, A, (bb) => { if (bb.g && bb.y > 0.15) on++; });
+  check(on > 3, 'a runner steps up onto a centre disc', `${on} ticks on it`);
 }
 {
-  // CONTROL: candy with the gap after checkpoint 1 widened by 6 m.
-  const SHIFT = 6, AT = 83;
-  const sh = (z) => (z > AT ? z + SHIFT : z);
-  const def = structuredClone({ ...candyDef, pieces: candyDef.pieces.map((p) => { const q = { ...p, z: sh(p.z) }; if (p.motion?.pz !== undefined) q.motion = { ...p.motion, pz: sh(p.motion.pz) }; if (p.motion?.p) q.motion = { ...p.motion, p: [p.motion.p[0], p.motion.p[1], sh(p.motion.p[2])] }; if (p.motion?.pts) q.motion = { ...p.motion, pts: p.motion.pts.map((v) => [v[0], v[1], sh(v[2])]) }; return q; }) });
-  def.cps = candyDef.cps.map((c) => ({ ...c, z: sh(c.z), gate: c.gate !== undefined ? sh(c.gate) : undefined }));
-  def.path = candyDef.path.map((n) => [n[0], sh(n[1]), ...n.slice(2)]);
-  def.finish = { ...candyDef.finish, z: sh(candyDef.finish.z) };
-  def.deco = [];
-  const Cc = compileCourse(def);
-  const res = [];
-  for (let s = 1; s <= SEEDS; s++) res.push(pilot(Cc, s, 120));
-  const past = res.filter((r) => r.cp >= 2).length;
-  console.log(`control (gap after CP1 widened ${SHIFT} m): ${past}/${SEEDS} runs got past it`);
-  check(past === 0, `CONTROL: no run may clear a gap wider than jump + dive (${past} did)`);
+  // (A bean's upper sphere rides up any lip below ~0.8 m -- Tumble's capsule does the same -- so the
+  // control is a lip it cannot: 1.2 m.)
+  const high = variant((p) => (p.tag === 'walk' ? { ...p, y: p.y + 1.0 } : p));
+  control(crosses([-8.5, -3], [-1.5, -3], 40, high) < 0.8, 'a 1.2 m walkway stops the runner');
+}
+// The stepped dome: three 0.3 m steps -- a runner climbs to the top.
+{
+  const b = beanAt(-7.5, -14); drive(b, 3);
+  let top = 0;
+  drive(b, 40, { z: 1 }, A, (bb) => { if (bb.g) top = Math.max(top, bb.y); });
+  check(top > 0.85, 'a runner climbs the stepped dome to the top step', top.toFixed(2));
 }
 
-console.log(`${fails ? 'FAILED' : 'ok'}: ${passes} passed, ${fails} failed`);
-process.exit(fails ? 1 : 0);
+// ---- a centre disc turns: a bean standing on it is carried round
+{
+  const b = beanAt(7.5, 0); drive(b, 10);
+  const x0 = b.x, z0 = b.z;
+  drive(b, 60);
+  const moved = Math.hypot(b.x - x0, b.z - z0);
+  check(moved > 0.8, 'a centre disc carries a standing bean', moved.toFixed(2));
+}
+// ---- the bumper puck throws a runner off sideways
+{
+  const b = beanAt(6, -4); drive(b, 3);
+  let boing = false;
+  drive(b, 30, { z: 1 }, A, (bb) => { if (bb.ev & EV.BOING) boing = true; });
+  check(boing && b.z < -0.5, 'the bumper puck bounces a runner back', `${boing} z=${b.z.toFixed(2)}`);
+}
+// ---- bounce pads launch (a pad-assisted dunk height)
+{
+  const b = beanAt(-8.2, -14); drive(b, 3);
+  let top = 0;
+  drive(b, 60, (bb) => ({ z: bb.z < -17 ? 0 : -0.4 }), A, (bb) => { top = Math.max(top, bb.y); });
+  check(top + 1.62 > RIM.y + 0.3, 'a bounce pad lifts the ball over rim height', (top + 1.62).toFixed(2));
+}
+
+// ---- determinism: a replay from a packed record is exact
+{
+  const b = beanAt(-3, -10); drive(b, 5);
+  const rec = pack(b);
+  const ins = Array.from({ length: 90 }, (_, k) => cleanInput({ x: Math.sin(k * 0.3), z: Math.cos(k * 0.2), b: k % 17 === 0 ? BTN.JUMP : k % 23 === 0 ? BTN.TACKLE : 0, a: k * 0.05 }));
+  const r1 = unpack(rec), r2 = unpack(rec);
+  for (const i of ins) stepBean(r1, i, A);
+  for (const i of ins) stepBean(r2, i, A);
+  check(JSON.stringify(pack(r1)) === JSON.stringify(pack(r2)), 'a replay from a packed record is bit-exact');
+}
+// ---- the charge: held on the bean clock, thrown on release, never armed by the press that caught
+{
+  const b = beanAt(...open); b.hb = 1; drive(b, 2);
+  drive(b, 1, { b: BTN.ACT });
+  drive(b, 20, { b: BTN.ACT });
+  check(b.ca === 1 && Math.abs(b.ch - 21 * DT) < 1e-3, 'holding ACT charges on the bean clock', b.ch.toFixed(3));
+  drive(b, 1, { b: 0, a: 0.5 });
+  check(b.tq === 1 && b.hb === 0 && Math.abs(b.ay - 0.5) < 1e-4, 'letting go throws at the aim yaw');
+  const c = beanAt(...open); drive(c, 2, { b: BTN.ACT });
+  c.hb = 1;                                       // caught while the button was already down
+  drive(c, 10, { b: BTN.ACT }); drive(c, 1, {});
+  check(c.tq === 0 && c.hb === 1, 'the press that caught the ball does not throw it');
+}
+done('physics_check');
