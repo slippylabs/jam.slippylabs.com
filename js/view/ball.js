@@ -5,6 +5,10 @@
 //   const v = makeBallView(scene);  v.update({ x, y, z, st, sh, vx, vz }, dt, groundY)
 
 import { THREE, PERF_LITE, disposeTree } from './stage.js';
+import { BST, SH } from '../shared/ball.js';
+
+// The trail's puffs share two materials (gold for a perfect release) and fade by shrinking.
+const TRAIL_MATS = [new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false }), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.8, depthWrite: false })];
 
 export function makeBallView(scene) {
   const root = new THREE.Group();
@@ -50,14 +54,14 @@ export function makeBallView(scene) {
         root.position.set(s.x, s.y, s.z);
         const hs = Math.hypot(s.vx || 0, s.vz || 0);
         // Held: it faces where its carrier faces; free: it tumbles along.
-        if (s.st === 1) { ball.rotation.set(0, s.f ?? 0, 0); spin = 0; }
+        if (s.st === BST.HELD) { ball.rotation.set(0, s.f ?? 0, 0); spin = 0; }
         else { spin += hs * dt / R; ball.rotation.set(spin, Math.atan2(s.vx || 0, s.vz || 0), 0); }
-        glow.material.opacity = s.st === 2 ? ((s.sh & 1) ? 0.45 : 0.18) : s.st === 0 ? 0.1 + Math.sin(performance.now() / 200) * 0.06 : 0;
+        glow.material.opacity = s.st === BST.SHOT ? ((s.sh & SH.PERFECT) ? 0.45 : 0.18) : s.st === BST.LOOSE ? 0.1 + Math.sin(performance.now() / 200) * 0.06 : 0;
         if (groundY !== null) { blob.position.set(s.x, groundY + 0.02, s.z); blob.scale.setScalar(Math.max(0.4, 1 - (s.y - groundY) * 0.06)); }
         tT -= dt;
-        if ((s.st === 2 || s.st === 3) && tT <= 0 && trail.length < 40) {
+        if ((s.st === BST.SHOT || s.st === BST.PASS) && tT <= 0 && trail.length < 40) {
           tT = PERF_LITE ? 0.06 : 0.03;
-          const m = new THREE.Mesh(trailGeo, new THREE.MeshBasicMaterial({ color: (s.sh & 1) ? '#ffe066' : '#ffffff', transparent: true, opacity: 0.8, depthWrite: false }));
+          const m = new THREE.Mesh(trailGeo, TRAIL_MATS[(s.sh & SH.PERFECT) ? 1 : 0]);
           m.position.set(s.x, s.y, s.z);
           scene.add(m);
           trail.push({ m, t: 0 });
@@ -66,11 +70,10 @@ export function makeBallView(scene) {
       for (let i = trail.length - 1; i >= 0; i--) {
         const p = trail[i];
         p.t += dt;
-        p.m.material.opacity = Math.max(0, 0.8 * (1 - p.t / 0.5));
         p.m.scale.setScalar(1 - p.t);
-        if (p.t >= 0.5) { scene.remove(p.m); p.m.material.dispose(); trail.splice(i, 1); }
+        if (p.t >= 0.5) { scene.remove(p.m); trail.splice(i, 1); }
       }
     },
-    dispose() { scene.remove(root); scene.remove(blob); disposeTree(root); disposeTree(blob); trailGeo.dispose(); for (const p of trail) { scene.remove(p.m); p.m.material.dispose(); } },
+    dispose() { scene.remove(root); scene.remove(blob); disposeTree(root); disposeTree(blob); trailGeo.dispose(); for (const p of trail) scene.remove(p.m); },
   };
 }

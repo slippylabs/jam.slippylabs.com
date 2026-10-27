@@ -11,7 +11,7 @@
 
 import { THREE, PERF_LITE, textTexture } from './stage.js';
 import { skinMaterial, dress } from './looks.js';
-import { ST } from '../shared/rules.js';
+import { ST, BIG, PHYS, SHOT } from '../shared/rules.js';
 
 const bodyGeo = new THREE.CapsuleGeometry(0.43, 0.5, 6, 16);
 const eyeGeo = new THREE.SphereGeometry(0.12, 12, 8);
@@ -96,7 +96,7 @@ export function makeBean(color, name, { me = false, look = null, team = -1 } = {
     root.position.set(s.x, s.y, s.z);
     root.rotation.y = s.f;
     // Big Bean: grows (and shrinks back) over a moment, the whole bean -- name tag included.
-    size += ((s.bg > 0 ? 2.5 : 1) - size) * Math.min(1, dt * 7);
+    size += ((s.bg > 0 ? BIG.scale : 1) - size) * Math.min(1, dt * 7);
     root.scale.setScalar(size);
     const hs = Math.hypot(s.vx, s.vz);
     // Squash spring: kicked by landing, settles back.
@@ -118,8 +118,8 @@ export function makeBean(color, name, { me = false, look = null, team = -1 } = {
     leanX += (tLeanX - leanX) * e; leanZ += (tLeanZ - leanZ) * e;
     // Pose by state.
     let rx = leanX, rz = -leanZ;
-    const reel = s.sg > 0 ? s.sg / 0.45 : 0;
-    const holding = !!s.hb && st === ST.RUN, wind = holding ? Math.min(1, (s.ch || 0) / 1.0) : 0;
+    const reel = s.sg > 0 ? s.sg / PHYS.stagger : 0;
+    const holding = !!s.hb && st === ST.RUN, wind = holding ? Math.min(1, (s.ch || 0) / SHOT.full) : 0;
     // The double jump: one forward flip.
     if (s.dj && !wasDj) flip = 1;
     wasDj = s.dj ? 1 : 0;

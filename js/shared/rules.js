@@ -9,7 +9,7 @@
 // with its dive traded for a double jump, an air dodge and a tackle.
 
 /** Sent in hello. A browser on another protocol reloads once (ES-module imports carry no ?v=). */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 export const SEATS = 6;
 export const TEAM_SIZE = 3;
@@ -50,7 +50,8 @@ export const PHYS = {
   tackleReach: 1.3,       // centre to centre
   tackleCone: 0.5,        // cos of the half-angle in front (~60 degrees either side)
   tackleDy: 1.3,
-  // What a tackle does to a bean without the ball (Tumble's shove): a standing bean hops and staggers...
+  // What a tackle does to a bean without the ball (the numbers keep Tumble's 'shove' names -- physics.js is
+  // shared with it): a standing bean hops and staggers...
   shovePush: 9.5, shoveHop: 3.0, stagger: 0.6, accStagger: 7,
   shoveAir: 9.5, shoveAirUp: 4,      // ...one in the air (or mid-dodge) is knocked flat
   immune: 1.2,            // after a tackle lands, that bean cannot be tackled again for this long
@@ -121,9 +122,9 @@ export const HYPE = { max: 450, rate: 1, tackle: 30, pass: 30, steal: 45, dunk: 
 export const ABILITY = { BIG: 1, PAD: 2, ROCKET: 3 };
 export const ABILITIES = [
   null,
-  { id: 1, key: 'big', name: 'Big Bean', blurb: 'Grow huge for 10 s: faster, flattens anyone you touch, keeps the ball' },
-  { id: 2, key: 'pad', name: 'Bounce Pad', blurb: 'Throw down a drum anyone can bounce off: big air, three bounces' },
-  { id: 3, key: 'rocket', name: 'Confetti Crash', blurb: 'A homing rocket: knocks the nearest rival flat and the ball loose' },
+  { id: 1, key: 'big', short: 'Big', name: 'Big Bean', blurb: 'Grow huge for 10 s: faster, flattens anyone you touch, keeps the ball' },
+  { id: 2, key: 'pad', short: 'Pad', name: 'Bounce Pad', blurb: 'Throw down a drum anyone can bounce off: big air, three bounces' },
+  { id: 3, key: 'rocket', short: 'Rocket', name: 'Confetti Crash', blurb: 'A homing rocket: knocks the nearest rival flat and the ball loose' },
 ];
 /** Big Bean: bigger (body and reach), faster, no double jump; flattens opponents it touches; only another can stop it. */
 export const BIG = { secs: 10, scale: 2.5, run: 1.2, immune: 1.0, knockH: 9, knockUp: 6 };

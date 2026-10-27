@@ -7,20 +7,36 @@
 //   rocket { id, own, tm, x, y, z, vx, vy, vz, age, tgt }  -> stepRocket() until it says where it blew up
 
 import { PADS, ROCKET, ST, PHYS } from './rules.js';
-import { compilePrim } from './geom.js';
+import { compilePrim, wrap, q4 } from './geom.js';
+import { scaleOf } from './physics.js';
 
 const { hypot, sin, cos, max, min, atan2, abs } = Math;
-const q4 = (v) => Math.round(v * 1e4) / 1e4;
 
-/** A Bounce Pad thrown by bean b: it lands PADS.throw m ahead, on whatever floor is there, inside the walls. */
+/** What a pad may land on: flat, still floor a bean can walk on (not a backboard, a slope, a turning disc). */
+const PAD_FLOOR = new Set(['floor', 'walk', 'apron', 'terrace']);
+/**
+ * A Bounce Pad thrown by bean b: it lands PADS.throw m ahead -- or nearer, back toward the thrower, until it
+ * finds flat floor all the way round its rim, no higher than the thrower stands. null if nowhere will do.
+ * (A review found a pad thrown at your own backboard landing ON it, its dome swallowing the rim for 12 s,
+ * and pads on the bleachers or the stepped domes bulging up through them, unseen.)
+ */
 export function throwPad(b, seat, C, t, id) {
   const W = C.bounds;
-  const x = max(-W.x + 1.5, min(W.x - 1.5, b.x + sin(b.f) * PADS.throw));
-  const z = max(-W.z + 1.5, min(W.z - 1.5, b.z + cos(b.f) * PADS.throw));
-  const g = C.groundBelow(x, b.y + 4, z, t, 12);
-  return { id, own: seat, x: q4(x), y: q4((g ? g.y : 0) + PADS.h), z: q4(z), born: t, uses: PADS.uses };
+  for (let d = PADS.throw; d >= 0; d -= 0.5) {
+    const x = max(-W.x + 1.5, min(W.x - 1.5, b.x + sin(b.f) * d));
+    const z = max(-W.z + 1.5, min(W.z - 1.5, b.z + cos(b.f) * d));
+    const ys = [];
+    for (const [ox, oz] of [[0, 0], [PADS.r, 0], [-PADS.r, 0], [0, PADS.r], [0, -PADS.r]]) {
+      const g = C.groundBelow(x + ox, b.y + 1, z + oz, t, 4);
+      if (!g || !PAD_FLOOR.has(g.prim.tag) || g.prim.moving) { ys.length = 0; break; }
+      ys.push(g.y);
+    }
+    if (ys.length < 5 || max(...ys) - min(...ys) > 0.08 || ys[0] > b.y + 1) continue;
+    return { id, own: seat, x: q4(x), y: q4(ys[0] + PADS.h), z: q4(z), born: t, uses: PADS.uses };
+  }
+  return null;
 }
-/** The arena piece a pad is: a drum, a bounce top that also kicks you forward. */
+/** The arena piece a pad is: a low dome (drawn as a drum) that bounces you up and kicks you forward. */
 export function padPrim(pad) {
   // A low dome, not a drum: any edge you can stand beside stops a capsule whose lower sphere is centred
   // 0.42 m up (thrown onto a walkway's edge the drum stood 0.38 m over the grass and a runner stopped dead
@@ -34,10 +50,11 @@ export function rocketTarget(b, seat, beans) {
   let best = -1, bs = Infinity;
   for (let k = 0; k < beans.length; k++) {
     const c = beans[k];
-    if (!c || k === seat || c.tm === b.tm || c.st === ST.POOF) continue;
+    // (Not a Big Bean, nor one still reeling: the blast cannot touch them.)
+    if (!c || k === seat || c.tm === b.tm || c.st === ST.POOF || c.bg > 0 || c.sv > 0) continue;
     const dx = c.x - b.x, dz = c.z - b.z, d = hypot(dx, dz);
     if (d > ROCKET.range) continue;
-    let off = atan2(dx, dz) - b.f; off = atan2(sin(off), cos(off));
+    const off = wrap(atan2(dx, dz) - b.f);
     const s = d + (abs(off) <= ROCKET.cone ? 0 : 100);
     if (s < bs) { bs = s; best = k; }
   }
@@ -56,7 +73,7 @@ export function stepRocket(R, beans, C, dt) {
   if (R.age > ROCKET.home) {
     // Turn toward the target (or keep on), at ROCKET.speed.
     let dx = R.vx, dy = R.vy, dz = R.vz;
-    if (T && T.st !== ST.POOF) { const ty = T.y + PHYS.H * 0.5 * (T.bg > 0 ? 2.5 : 1); dx = T.x - R.x; dy = ty - R.y; dz = T.z - R.z; }
+    if (T && T.st !== ST.POOF) { const ty = T.y + PHYS.H * 0.5 * scaleOf(T); dx = T.x - R.x; dy = ty - R.y; dz = T.z - R.z; }
     const d = hypot(dx, dy, dz) || 1, k = min(1, ROCKET.turn * dt);
     const v = hypot(R.vx, R.vy, R.vz) || 1;
     R.vx += ((dx / d) * ROCKET.speed - R.vx) * k; R.vy += ((dy / d) * ROCKET.speed - R.vy) * k; R.vz += ((dz / d) * ROCKET.speed - R.vz) * k;
@@ -65,7 +82,7 @@ export function stepRocket(R, beans, C, dt) {
   } else R.vy -= 9 * dt;
   R.x += R.vx * dt; R.y += R.vy * dt; R.z += R.vz * dt;
   for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz']) R[k] = q4(R[k]);
-  if (T && hypot(T.x - R.x, T.y + 0.8 - R.y, T.z - R.z) <= ROCKET.hitR + (T.bg > 0 ? 1.5 : 0)) return true;
+  if (T && hypot(T.x - R.x, T.y + 0.8 - R.y, T.z - R.z) <= ROCKET.hitR + PHYS.R * (scaleOf(T) - 1) * 2) return true;
   const g = C.groundBelow(R.x, R.y + 0.3, R.z, 0, 0.5);
   if (g && R.age > ROCKET.home) return true;
   if (!C.inside(R.x, R.z, 0.3) || R.y < 0.2 || R.y > C.bounds.y || R.age >= ROCKET.life) return true;

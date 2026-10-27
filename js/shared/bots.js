@@ -14,7 +14,8 @@
 //   loose      the two nearest run to where it will come down and grab it;
 //              the third holds back between the ball and our hoop
 
-import { PHYS, BTN, SHOT, BALL, DT, HYPE, ABILITY } from './rules.js';
+import { BTN, SHOT, BALL, DT, HYPE, ABILITY, ST } from './rules.js';
+import { wrap } from './geom.js';
 import { BST, idealShot, handPoint, grabPoint, stepBall } from './ball.js';
 
 const { hypot, atan2, sin, cos, max, min, abs } = Math;
@@ -33,6 +34,13 @@ export function newBotMem(rnd) {
   };
 }
 
+/** Where bean b (seat `seat`) ranks among itself and its teammates by distance to pt (0 = nearest; ties by seat). */
+function rankOf(seat, b, mates, beans, pt) {
+  const d = dist2(b, pt);
+  let n = 0;
+  for (const m of mates) { const dm = dist2(m, pt); if (dm < d || (dm === d && beans.indexOf(m) < seat)) n++; }
+  return n;
+}
 const gauss = (rnd) => { let s = 0; for (let i = 0; i < 4; i++) s += rnd(); return (s - 2) / 0.577; };
 const dist2 = (a, b) => hypot(a.x - b.x, a.z - b.z);
 
@@ -73,11 +81,11 @@ export function botInput(b, C, mem, rnd, view) {
   const { beans, balls, seat } = view;
   let x = 0, z = 0, btn = 0, a = mem.aim;
   mem.dec -= DT; mem.jumpT -= DT; mem.grabT -= DT; mem.tapT -= DT; mem.abT -= DT;
-  if (b.st !== 0) { mem.prev = 0; mem.plan = null; return { x: 0, z: 0, b: 0, a }; }
+  if (b.st !== ST.RUN) { mem.prev = 0; mem.plan = null; return { x: 0, z: 0, b: 0, a }; }
   const team = b.tm;
   const H = C.target(team), OWN = C.own(team);
   const mates = [], opps = [];
-  beans.forEach((c, k) => { if (c && k !== seat) (c.tm === team ? mates : opps).push({ ...c, k }); });
+  for (let k = 0; k < beans.length; k++) { const c = beans[k]; if (c && k !== seat) (c.tm === team ? mates : opps).push(c); }
   // The ball that matters: the one I hold, else the nearest live one.
   let B = null, bd = Infinity;
   for (const X of balls) {
@@ -118,7 +126,7 @@ export function botInput(b, C, mem, rnd, view) {
       if (mem.dec <= 0) {
         mem.dec = mem.react;
         const pressured = nearOpp < 2.4;
-        const open = mates.filter((m) => m.st === 0).map((m) => ({ m, o: opps.reduce((q, o) => min(q, dist2(o, m)), Infinity), d: hypot(H.x - m.x, H.z - m.z) }))
+        const open = mates.filter((m) => m.st === ST.RUN).map((m) => ({ m, o: opps.reduce((q, o) => min(q, dist2(o, m)), Infinity), d: hypot(H.x - m.x, H.z - m.z) }))
           .filter((q) => q.o > 3).sort((p, q) => (q.o - 0.3 * q.d) - (p.o - 0.3 * p.d));
         if (dH < 3.6) mem.plan = rnd() < 0.7 ? 'dunk' : 'tap';
         else if (dH < 5.2 && rnd() < 0.5) mem.plan = 'tap';
@@ -140,8 +148,7 @@ export function botInput(b, C, mem, rnd, view) {
     const key = balls.indexOf(B);
     const L = cache[key] || (cache[key] = landing(B, C));
     const ballPt = { x: L.x, z: L.z };
-    const order = [{ ...b, k: seat }, ...mates].sort((p, q) => (dist2(p, ballPt) - dist2(q, ballPt)) || (p.k - q.k));
-    const rank = order.findIndex((p) => p.k === seat);
+    const rank = rankOf(seat, b, mates, beans, ballPt);
     const carrier = B.st === BST.HELD ? beans[B.own] : null;
     const ourBall = carrier && carrier.tm === team;
     const theirBall = carrier && carrier.tm !== team;
@@ -153,7 +160,7 @@ export function botInput(b, C, mem, rnd, view) {
       tx = (fwd ? 6 : -4) * mem.side; tz = carrier.z + toward * (fwd ? 7 : -2);
       tz = max(-20, min(20, tz));
     } else if (theirBall) {
-      const crank = [{ ...b, k: seat }, ...mates].sort((p, q) => (dist2(p, carrier) - dist2(q, carrier)) || (p.k - q.k)).findIndex((p) => p.k === seat);
+      const crank = rankOf(seat, b, mates, beans, carrier);
       if (crank === 0) {
         // Press: run at where the carrier is going, tackle in reach.
         tx = carrier.x + carrier.vx * 0.25; tz = carrier.z + carrier.vz * 0.25;
@@ -173,7 +180,7 @@ export function botInput(b, C, mem, rnd, view) {
       else { tx = (L.x + OWN.x) / 2; tz = (L.z + OWN.z) / 2; }
       // A shot coming at our hoop: the keeper (nearest the hoop) gets under it.
       if (B.st === BST.SHOT && B.lt !== team && hypot(B.x - OWN.x, B.z - OWN.z) < 14) {
-        const kr = [{ ...b, k: seat }, ...mates].sort((p, q) => (dist2(p, OWN) - dist2(q, OWN)) || (p.k - q.k)).findIndex((p) => p.k === seat);
+        const kr = rankOf(seat, b, mates, beans, OWN);
         if (kr === 0) { tx = OWN.x + (B.x - OWN.x) * 0.25; tz = OWN.z + (B.z - OWN.z) * 0.25; }
       }
     }
@@ -184,7 +191,7 @@ export function botInput(b, C, mem, rnd, view) {
         if (d < 3 && d > 1e-3) { tx += ((tx - m.x) / d) * (3 - d); tz += ((tz - m.z) / d) * (3 - d); }
       }
     }
-    tx = max(-12.8, min(12.8, tx)); tz = max(-26.3, min(26.3, tz));
+    tx = max(-C.bounds.x + 0.7, min(C.bounds.x - 0.7, tx)); tz = max(-C.bounds.z + 0.7, min(C.bounds.z - 0.7, tz));
     [x, z] = walk(b, tx, tz);
     // Grab: a ball that is not ours, within reach -- jump for it if it is high.
     if (BOT_TUNING.grab && !ourBall && B.st !== BST.HELD && !(B.lk === seat && B.lkT > 0)) {
@@ -204,11 +211,11 @@ export function botInput(b, C, mem, rnd, view) {
     const theirs = carrier && carrier.tm !== team ? carrier : null;
     const dH = hypot(H.x - b.x, H.z - b.z);
     let off = 0;
-    if (theirs) { off = atan2(theirs.x - b.x, theirs.z - b.z) - b.f; off = Math.abs(atan2(sin(off), cos(off))); }
-    let hoopOff = atan2(H.x - b.x, H.z - b.z) - b.f; hoopOff = Math.abs(atan2(sin(hoopOff), cos(hoopOff)));
+    if (theirs) off = Math.abs(wrap(atan2(theirs.x - b.x, theirs.z - b.z) - b.f));
+    const hoopOff = Math.abs(wrap(atan2(H.x - b.x, H.z - b.z) - b.f));
     const use = b.ab === ABILITY.BIG ? (b.hb && dH < 16) || (theirs && dist2(theirs, b) < 7)
       : b.ab === ABILITY.PAD ? b.hb && dH > 6 && dH < 10 && hoopOff < 0.5
-        : theirs && dist2(theirs, b) < 22 && off < 1.0;
+        : theirs && theirs.bg <= 0 && dist2(theirs, b) < 22 && off < 1.0;
     if (use && rnd() < 0.5) { press(BTN.ABILITY); mem.abT = 1; }
   }
   // Stuck against something: hop.
@@ -219,4 +226,3 @@ export function botInput(b, C, mem, rnd, view) {
   return { x, z, b: btn, a };
 }
 
-export { PHYS };

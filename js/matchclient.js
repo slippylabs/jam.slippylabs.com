@@ -20,10 +20,11 @@
 
 import { stepBean, cleanInput, maskInput, unpack } from './shared/physics.js';
 import { BST, unpackBall, stepBall, launchShot, launchPass, handPoint } from './shared/ball.js';
-import { DT, ST, EV } from './shared/rules.js';
+import { DT, ST } from './shared/rules.js';
 import { LITE } from './shared/room.js';
 import { getArena } from './shared/arenas/index.js';
 import { padPrim } from './shared/hype.js';
+import { wrap } from './shared/geom.js';
 
 const INTERP = 0.11;
 const clone = (o) => ({ ...o });
@@ -35,7 +36,7 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
   let n = null, C = null, Cx = null, padKey = '', seq = 0, acc = 0, pred = null, prev = null, clk = null, goAt = 0;
   const err = { x: 0, y: 0, z: 0 };      // visual correction offset for my bean, decaying to 0
   const stats = { corrections: 0, maxCorrection: 0, teleports: 0, sent: 0, snaps: 0, big: [], throws: 0, throwExact: 0, throwErr: 0, ballJumps: 0, flightJumps: 0 };
-  let live = false;
+  let live = false, abilityOk = false;
   // Per ball: the forward-simulated copy we draw, the record it came from, and a fading offset.
   const view = [];
   let local = null;             // my own throw, flying here before the room has it: { k, B, P (prev), seq, tid }
@@ -51,12 +52,13 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
     if (m.n !== n) reset(m);
     C = getArena(arenaId);
     // The thrown Bounce Pads: the arena my bean and the ball move in has them in it, as the room's does.
-    const pk = JSON.stringify(m.pads || []);
+    const pk = (m.pads || []).map((a) => `${a[0]}:${a[1]}:${a[2]}:${a[3]}`).join('|');     // (not `uses`: a bounce changes no shape)
     if (pk !== padKey || !Cx) { padKey = pk; Cx = C.with((m.pads || []).map((a) => padPrim({ id: a[0], x: a[1], y: a[2], z: a[3] }))); }
     stats.snaps++;
     snaps.push({ s: m, at: performance.now() / 1000 });
     if (snaps.length > 30) snaps.shift();
     live = m.ph !== 'results';
+    abilityOk = m.ph === 'play' || m.ph === 'buzzer';
     goAt = m.goAt || 0;
     // The balls: a fresh record for each.
     m.balls.forEach((a, k) => {
@@ -102,7 +104,7 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
     if (!m.me) return;
     while (pending.length && pending[0].seq <= m.ack) pending.shift();
     const base = unpack(m.me);
-    for (const it of pending) stepBean(base, maskInput(it.i, base.bt, goAt), Cx);
+    for (const it of pending) stepBean(base, maskInput(it.i, base.bt, goAt, abilityOk), Cx);
     base.ev = 0;
     if (pred) {
       const dx = pred.x - base.x, dy = pred.y - base.y, dz = pred.z - base.z;
@@ -153,7 +155,7 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
         stats.sent++;
         prev = clone(pred);
         pred.ev = 0;
-        stepBean(pred, maskInput(i, pred.bt, goAt), Cx);
+        stepBean(pred, maskInput(i, pred.bt, goAt, abilityOk), Cx);
         if (pred.tq) throwHere();
         if (pred.ev) onOwnEvents(pred.ev, pred);
       }
@@ -177,8 +179,7 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
       if (!B) return null;
       if (A && Math.hypot(B.x - A.x, B.y - A.y, B.z - A.z) < 3 && A.st !== ST.POOF && B.st !== ST.POOF) {
         B.x = A.x + (B.x - A.x) * u; B.y = A.y + (B.y - A.y) * u; B.z = A.z + (B.z - A.z) * u;
-        let d = B.f - A.f; d = Math.atan2(Math.sin(d), Math.cos(d));
-        B.f = A.f + d * u;
+        B.f = A.f + wrap(B.f - A.f) * u;
       }
       return B;
     });
@@ -187,7 +188,7 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
     if (pred && seat >= 0 && beans[seat]) {
       const al = live ? Math.min(1, acc / DT) : 1;
       const P0 = prev || pred;
-      let df = pred.f - P0.f; df = Math.atan2(Math.sin(df), Math.cos(df));
+      const df = wrap(pred.f - P0.f);
       me = {
         ...pred,
         x: P0.x + (pred.x - P0.x) * al + err.x, y: P0.y + (pred.y - P0.y) * al + err.y, z: P0.z + (pred.z - P0.z) * al + err.z,
@@ -201,7 +202,7 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
     // The balls, at my clock.
     const balls = view.map((v, k2) => {
       if (!v?.S) return null;
-      for (const o of [v.off]) { o.x *= k; o.y *= k; o.z *= k; }
+      v.off.x *= k; v.off.y *= k; v.off.z *= k;
       if (local && local.k === k2) {
         while (local.B.bt < tObs - 1e-6) { local.P = { ...local.B }; stepBall(local.B, Cx); }
         return drawn(local.P, local.B, tObs, v.off);
@@ -243,4 +244,3 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
   };
 }
 
-export { EV };

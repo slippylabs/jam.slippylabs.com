@@ -116,6 +116,7 @@ Each check has a CONTROL: a deliberately broken variant that the check must catc
   - `node tools/match_check.mjs`
   - `node tools/bot_check.mjs`
   - `node tools/arena_check.mjs`
+  - `node tools/hype_check.mjs`
 - **Network** (needs a running fast server): `node tools/net_check.mjs --url http://127.0.0.1:18045`
 - **Browser:** `tools/browser_check.py` drives the page with Playwright.
 

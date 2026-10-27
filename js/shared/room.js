@@ -11,7 +11,7 @@
 //   room.board()                  the lobby/match view (changes rarely; sent on change)
 //   room.snap(seat)               the live snapshot for one seat (its own bean in full, the ball, its ack)
 //
-// A match: warm (a practice minute with a ball in each half) -> kick (everyone
+// A match: warm (20 s of practice with a ball in each half) -> kick (everyone
 // on their spot, the ball over the centre spot, 3-2-1) -> play (five minutes)
 // -> goal (a celebration, the clock stopped) -> kick ... -> results. A team
 // four points up wins at once; otherwise the higher score at 0:00, and a tie
@@ -82,7 +82,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
   function leave(s) {
     const seat = r.seats[s];
     if (!seat || seat.kind !== 'human') return;
-    Object.assign(seat, { kind: 'empty', pid: null, name: '', connected: false, look: EMPTY_LOOK });
+    Object.assign(seat, { kind: 'empty', pid: null, name: '', connected: false, look: EMPTY_LOOK, ab: ABILITY.BIG });
     const e = r.match?.entrants[s];
     if (e && e.kind === 'human') { e.kind = 'bot'; r.match.mem[s] = newBotMem(brnd); r.match.q[s] = []; if (r.match.beans[s]) r.match.beans[s].bt = r.t; }
     if (r.host === s) newHost();
@@ -170,9 +170,11 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     return B;
   }
 
-  function stat(s, k) { if (s >= 0 && r.match.stats[s]) r.match.stats[s][k]++; }
+  // (Nothing counts in the warm-up: practice steals and passes went into the results, and beans reached the
+  // kickoff with up to 335 Hype.)
+  function stat(s, k) { if (s >= 0 && r.match.stats[s] && r.phase !== 'warm') r.match.stats[s][k]++; }
   /** Hype for playing well (the room's call: it arrives in your snapshot). */
-  function hype(s, n) { const b = s >= 0 ? r.match?.beans[s] : null; if (b && b.bg <= 0) b.hy = Math.min(HYPE.max, b.hy + n); }   // (none while big)
+  function hype(s, n) { const b = s >= 0 ? r.match?.beans[s] : null; if (b && b.bg <= 0 && r.phase !== 'warm') b.hy = Math.min(HYPE.max, b.hy + n); }   // (none while big)
   /** The thrown pads changed: the arena the beans and the ball move in changes with them. */
   function padsChanged() { const M = r.match; M.padPrims = M.pads.map(padPrim); M.Cx = M.C.with(M.padPrims); }
   /** Knock bean k flat, away from (x, z): a carrier's ball pops loose. Who did it gets the steal. */
@@ -180,7 +182,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     const M = r.match, c = M.beans[k];
     let ux = c.x - x, uz = c.z - z;
     const m = Math.hypot(ux, uz) || 1; ux /= m; uz /= m;
-    const B = M.balls.find((X) => X.st === BST.HELD && X.own === k);
+    const B = ownerOf(k);
     knock(c, ux * hx, up, uz * hx);
     c.sv = PHYS.immune; c.ev |= EV.TACKLED;
     if (B) { popBall(B, c, k, ux, uz, r.t); if (by >= 0) { stat(by, 'steals'); hype(by, HYPE.steal); } }
@@ -219,7 +221,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
   function stepOne(s, b, i) {
     const M = r.match, C = M.C;
     const hb0 = b.hb, pc0 = b.pc;
-    stepBean(b, maskInput(i, b.bt, M.goAt), M.Cx);
+    stepBean(b, maskInput(i, b.bt, M.goAt, r.phase === 'play' || r.phase === 'buzzer'), M.Cx);
     // A bounce off a thrown pad uses it up (lp is set by the bounce; not part of the bean's record).
     if (b.lp != null) {
       const P = M.pads.find((q) => q.id === b.lp);
@@ -231,10 +233,12 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       r.events.push({ ev: 'ability', seat: s, ab: b.au });
       if (b.au === ABILITY.PAD) {
         for (let k = M.pads.length - 1; k >= 0; k--) if (M.pads[k].own === s) M.pads.splice(k, 1);    // one pad each
-        M.pads.push(throwPad(b, s, M.Cx, r.t, ++M.objN)); padsChanged();
+        padsChanged();                                          // (or the new pad lands on the old one)
+        const pad = throwPad(b, s, M.Cx, r.t, ++M.objN);
+        if (pad) { M.pads.push(pad); padsChanged(); } else { b.hy = HYPE.max; r.events.push({ ev: 'noRoom', seat: s }); }
       } else if (b.au === ABILITY.ROCKET) M.rockets.push(launchRocket(b, s, M.beans, ++M.objN));
     }
-    const B = M.balls.find((x) => x.st === BST.HELD && x.own === s);
+    const B = ownerOf(s);
     // A throw.
     if (b.tq && B) {
       if (b.tq === 1) { launchShot(B, b, s, C); stat(s, 'shots'); }
@@ -257,7 +261,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       const k = tackleTarget(b, M.beans);
       if (k >= 0) {
         const c = M.beans[k];
-        const VB = M.balls.find((x) => x.st === BST.HELD && x.own === k);
+        const VB = ownerOf(k);
         const res = tackleHit(b, c);
         hype(s, HYPE.tackle);
         if (VB) {
@@ -324,14 +328,14 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
   let tickN = 0;
   function stepLive() {
     const M = r.match;
-    const cache = {};      // the bots' shared look-ahead for this tick (where each ball comes down)
+    const view = { beans: M.beans, balls: M.balls, seat: -1, cache: {} };   // the bots' view (cache: where each ball comes down)
     M.claims = [];
     for (const s of ORDERS[tickN++ & 1]) {
       const b = M.beans[s], e = M.entrants[s];
       if (!b) continue;
       if (e.kind === 'bot') {
-        const view = { beans: M.beans, balls: M.balls, seat: s, score: M.score, phase: r.phase, cache };
-        stepOne(s, b, cleanInput(botInput(b, M.C, M.mem[s], brnd, view)));
+        view.seat = s;
+        stepOne(s, b, cleanInput(botInput(b, M.Cx, M.mem[s], brnd, view)));
         continue;
       }
       const q = M.q[s];
@@ -348,16 +352,18 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       if (b && !b.hb && b.st === ST.RUN && X.st !== BST.HELD && X.st !== BST.DEAD) take(c.s, b, k);   // (not one tackled since)
     });
     // Big Beans flatten the opponents they touch (never another Big Bean: only one can stop one).
-    M.beans.forEach((b, s) => {
-      if (!b || b.bg <= 0 || b.st === ST.POOF) return;
-      M.beans.forEach((c, k) => {
-        if (!c || c.tm === b.tm || c.bg > 0 || c.st === ST.POOF || c.sv > 0) return;
-        const reach = PHYS.R * (scaleOf(b) + 1) + 0.15;
-        if (Math.hypot(c.x - b.x, c.z - b.z) > reach || c.y > b.y + PHYS.H * scaleOf(b) || c.y + PHYS.H < b.y) return;
+    for (let s = 0; s < SEATS; s++) {
+      const b = M.beans[s];
+      if (!b || b.bg <= 0 || b.st === ST.POOF) continue;
+      const reach = PHYS.R * (scaleOf(b) + 1) + 0.15, top = b.y + PHYS.H * scaleOf(b);
+      for (let k = 0; k < SEATS; k++) {
+        const c = M.beans[k];
+        if (!c || c.tm === b.tm || c.bg > 0 || c.st === ST.POOF || c.sv > 0) continue;
+        if (Math.hypot(c.x - b.x, c.z - b.z) > reach || c.y > top || c.y + PHYS.H < b.y) continue;
         const carrier = flatten(k, b.x, b.z, BIG.knockH, BIG.knockUp, -1);      // (no Hype for it: it snowballed)
         r.events.push({ ev: 'bigHit', big: s, victim: k, carrier });
-      });
-    });
+      }
+    }
     // Rockets fly; a blast flattens the opponents round it.
     for (let i = M.rockets.length - 1; i >= 0; i--) {
       const R = M.rockets[i];
@@ -370,7 +376,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     }
     // Pads run out.
     if (M.pads.some((q) => r.t - q.born >= PADS.life)) { M.pads = M.pads.filter((q) => r.t - q.born < PADS.life); padsChanged(); }
-    separate(M.beans.filter(Boolean));
+    separate(M.beans);
     // Held balls ride their carriers; the rest fly on their own clocks up to now.
     for (let k = 0; k < M.balls.length; k++) {
       const B = M.balls[k];
@@ -404,11 +410,11 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     for (let s = 0; s < SEATS; s++) {
       const b = M.beans[s];
       if (!b) continue;
-      const has = M.balls.some((B) => B.st === BST.HELD && B.own === s);
+      const has = !!ownerOf(s);
       if (b.hb && !has) { b.hb = 0; b.ca = 0; b.ch = 0; }
     }
     // Warm-up balls that went in come back to their half.
-    for (const q of M.respawn.slice()) {
+    if (M.respawn.length) for (const q of M.respawn.slice()) {
       if (r.t >= q.at) { placeBall(M.balls[q.k], 0, 3, q.z, r.t); M.balls[q.k].tid++; M.respawn.splice(M.respawn.indexOf(q), 1); }
     }
   }
@@ -584,16 +590,17 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       results: r.results,
     };
   }
+  // Everything but `me` and `ack` is the same for every seat: built once per snapshot round.
+  let shared = null, sharedAt = -1;
   function snap(seat) {
     const M = r.match;
     if (!M) return null;
-    const b = M.beans.map((x) => (x ? LITE.map((k) => x[k]) : null));
+    if (sharedAt !== r.t || shared?.n !== M.n) { shared = { n: M.n, b: M.beans.map((x) => (x ? LITE.map((k) => x[k]) : null)), balls: M.balls.map(packBall), pads: M.pads.map((q) => [q.id, q.x, q.y, q.z, q.uses, q.own]), rk: M.rockets.map((q) => [q.id, q.x, q.y, q.z, q.tm]) }; sharedAt = r.t; }
+    const b = shared.b;
     return {
       // Your own bean in full only if it IS yours: a seat a bot is playing (you joined mid-match) is spectating.
       n: M.n, t: +r.t.toFixed(4), ph: r.phase, b, me: seat >= 0 && M.beans[seat] && M.entrants[seat]?.kind === 'human' ? pack(M.beans[seat]) : null, ack: seat >= 0 ? M.ack[seat] : 0,
-      balls: M.balls.map(packBall), sc: M.score.slice(), clk: +M.clock.toFixed(2), ot: M.ot, goAt: M.goAt,
-      pads: M.pads.map((q) => [q.id, q.x, q.y, q.z, q.uses, q.own]),
-      rk: M.rockets.map((q) => [q.id, q.x, q.y, q.z, q.tm]),
+      balls: shared.balls, sc: M.score.slice(), clk: +M.clock.toFixed(2), ot: M.ot, goAt: M.goAt, pads: shared.pads, rk: shared.rk,
     };
   }
   /** After a snapshot round: the event bits it carried are spent. */
@@ -622,4 +629,4 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
   };
 }
 
-export { LITE, EV, ST };
+export { LITE };

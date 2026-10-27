@@ -32,7 +32,7 @@ export const FIELDS = [
   'hb', 'ca', 'ch',         // has the ball, charge armed (by a press while holding), charge seconds
   'tq', 'ay',               // throw released this tick: 1 shot, 2 pass; the aim yaw it went at
   'gw', 'pc',               // grab reach left, "pass to me" cooldown
-  'hy', 'ab', 'bg', 'xh', 'au',   // Hype (0..100), the ability picked, Big Bean seconds left, ability button held,
+  'hy', 'ab', 'bg', 'xh', 'au',   // Hype (0..HYPE.max), the ability picked, Big Bean seconds left, ability button held,
                                   // ability fired this tick (its id: the room spawns a pad or a rocket from it)
 ];
 const q4 = (v) => Math.round(v * 1e4) / 1e4;
@@ -57,8 +57,15 @@ export function cleanInput(i) {
   return { x: q4(x), z: q4(z), b: (Number(i?.b) | 0) & 63, a: q4(wrap(a)) };
 }
 
-/** Before the whistle (bean clock < goAt) nobody moves: the room and the browser mask the same way. */
-export function maskInput(i, bt, goAt) { return bt < goAt - 1e-6 ? { x: 0, z: 0, b: 0, a: i.a } : i; }
+/**
+ * Before the whistle (bean clock < goAt) nobody moves; and the Hype button only works in play (fired in a
+ * goal celebration or the warm-up, the kickoff after it threw the ability away). The room and the browser
+ * mask the same way.
+ */
+export function maskInput(i, bt, goAt, abilityOk = true) {
+  if (bt < goAt - 1e-6) return { x: 0, z: 0, b: 0, a: i.a };
+  return abilityOk || !(i.b & BTN.ABILITY) ? i : { ...i, b: i.b & ~BTN.ABILITY };
+}
 
 /** How big a bean is: Big Bean is BIG.scale times everything (body, reach, where it holds the ball). */
 export const scaleOf = (b) => (b.bg > 0 ? BIG.scale : 1);
@@ -347,4 +354,3 @@ export function separate(beans) {
   }
 }
 
-export { PI };

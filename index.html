@@ -46,7 +46,7 @@
         <li><b>Pass</b> right click / K / Y &mdash; to the teammate you are facing. Without the ball it calls for a pass.</li>
         <li><b>Tackle</b> F / B &mdash; knocks the ball loose from whoever holds it. Once every 1.5 seconds.</li>
         <li><b>Hype</b> fills as you play (faster for tackles, passes, steals and dunks). Full, press R / LT for the ability you picked in the lobby: <b>Big Bean</b> (huge for 10 s, flattens anyone you touch, still carries and dunks), <b>Bounce Pad</b> (a drum anyone can launch off) or <b>Confetti Crash</b> (a homing rocket that knocks the ball loose).</li>
-        <li><b>Ball Cam</b> V / LT &mdash; the camera follows the ball &nbsp; <b>Sound</b> M</li>
+        <li><b>Ball Cam</b> V / R3 &mdash; the camera follows the ball &nbsp; <b>Sound</b> M</li>
       </ul>
     </details>
   </div>
@@ -136,7 +136,6 @@
   </div>
 </section>
 
-<div id="loading" class="loading" hidden>Loading the stadium&hellip;</div>
 <p id="fps" class="fps" hidden></p>
 
 <div class="sl-legal"><a href="https://slippylabs.com/privacy.html">Privacy</a></div>
@@ -144,7 +143,7 @@
 .sl-legal{box-sizing:border-box;position:fixed;left:0;right:0;bottom:0;z-index:6;height:44px;display:flex;align-items:center;justify-content:center;margin:0;padding:0 12px;font-family:"Consolas","SFMono-Regular",Menlo,Monaco,"Courier New",monospace;font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.55;color:#2a1640;pointer-events:none}
 .sl-legal a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;pointer-events:auto}
 .sl-legal a:hover,.sl-legal a:focus-visible{text-decoration:underline;opacity:1}
-body[data-racing="1"] .sl-legal{display:none}
+body[data-playing="1"] .sl-legal{display:none}
 </style>
 <script src="js/socket.io.min.js"></script>
 <script type="module" src="js/main.js?v=1"></script>

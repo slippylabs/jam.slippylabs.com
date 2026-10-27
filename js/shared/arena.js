@@ -30,13 +30,11 @@ export function compileArena(def) {
     floor: def.floor ?? -6,
     bounds: def.bounds,                                    // { x, z, y }: the inside of the walls and roof
     hoops: def.hoops.map((h, k) => ({ k, ...h })),         // { x, y, z, r, team } -- team = who DEFENDS it
-    winds: [],
   };
   /** The prims a bean collides with whose z-extent comes within `pad` of z. */
   c.near = nearIn(forBean);
   /** ...and the ones the ball does (the rim, not the bean-only bits). */
   c.nearBall = nearIn(forBall);
-  c.windAt = () => null;
   /** The hoop team `t` shoots at. */
   c.target = (t) => c.hoops.find((h) => h.team !== t);
   /** The hoop team `t` defends. */

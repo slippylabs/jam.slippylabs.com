@@ -5,7 +5,7 @@
 //   const t = connectSolo({ name, on, fast })     the same room engine in a Web Worker, no network at all (offline)
 //   t.send('cmd', {...});  t.send('in', [...]);  t.close();
 //
-// Both deliver the same events to `on(ev, data)`: 'you', 'b' (board), 's' (race snapshot), 'e' (event), 'err',
+// Both deliver the same events to `on(ev, data)`: 'you', 'b' (board), 's' (match snapshot), 'e' (event), 'err',
 // 'refused', 'kicked', 'net' (connection state), 'reload' (protocol mismatch).
 //
 // Online uses a PLAIN io(): polling first, then the upgrade to a WebSocket, so a player on a network that

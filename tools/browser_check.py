@@ -106,6 +106,9 @@ async def main():
         check(clk.startswith('4:5'), f'the clock runs ({clk})')
 
         if not LIVE:
+            # (A small window: at 1280x760 SwiftShader draws ~6 frames a second, inputs arrive in bursts and the
+            # bean lags the room by ~0.4 s -- past the rewind, where the room starts a throw late on purpose.)
+            await pg.set_viewport_size({'width': 480, 'height': 300})
             await js(pg, "() => window.__jam.G.conn.send('cmd', { c: 'testPlace', x: 0, z: 10 })")
             await pg.wait_for_timeout(200)
             await js(pg, "() => window.__jam.G.conn.send('cmd', { c: 'testGive' })")
@@ -122,12 +125,12 @@ async def main():
             await pg.wait_for_timeout(1500)
             st = await js(pg, "() => window.__jam.G.mc.stats")
             check(st['throws'] >= 1 and st['throwExact'] == st['throws'], f"the shot the browser threw is the room's ({st['throwExact']}/{st['throws']})")
+            await pg.set_viewport_size({'width': 1280, 'height': 760})
 
         if not LIVE:
             # Hype: the ring fills, R fires the ability picked in the lobby (Big Bean by default).
             await js(pg, "() => window.__jam.G.conn.send('cmd', { c: 'testHype' })")
-            await pg.wait_for_timeout(600)
-            ready = await js(pg, "() => document.getElementById('h-hype').classList.contains('ready')")
+            ready = await wait_for(pg, "() => document.getElementById('h-hype').classList.contains('ready')", 4000)
             await pg.keyboard.press('KeyR')
             await pg.wait_for_timeout(700)
             big = await js(pg, "() => window.__jam.G.frame.me.bg")

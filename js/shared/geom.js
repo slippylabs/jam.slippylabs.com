@@ -22,7 +22,12 @@
 //
 // A prim with `belt: [vx, vz]` is a conveyor: it stands still, but whatever touches it is carried.
 
-const { sin, cos, sqrt, abs, min, max, hypot } = Math;
+const { sin, cos, sqrt, abs, min, max, hypot, atan2 } = Math;
+
+/** An angle folded into (-PI, PI]. */
+export const wrap = (a) => atan2(sin(a), cos(a));
+/** The wire's precision: four decimal places (every shared record is rounded to it after each step). */
+export const q4 = (v) => Math.round(v * 1e4) / 1e4;
 
 export function rotYXZ(yaw = 0, pitch = 0, roll = 0) {
   const cy = cos(yaw), sy = sin(yaw), cx = cos(pitch), sx = sin(pitch), cz = cos(roll), sz = sin(roll);

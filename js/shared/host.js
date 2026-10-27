@@ -4,11 +4,11 @@
 // token that gives a dropped player their seat back, and what to send after
 // each tick. The server (one host per room code) and the solo Worker (one
 // host, one local client) both run this, so the two can never drift.
-// (Star Scramble's host.js, for twelve seats and per-seat race snapshots.)
+// (Star Scramble's host.js, by way of Tumble Rush: per-seat match snapshots.)
 //
 //   const host = createHost({ room, send: (cid, ev, data) => ... });
 //   host.hello(cid, { token, name })   on connect
-//   host.message(cid, ev, data)        'cmd' (lobby) and 'in' (race input)
+//   host.message(cid, ev, data)        'cmd' (lobby) and 'in' (match input)
 //   host.bye(cid)                      on disconnect
 //   host.tick(dt)                      the room's clock; at 30 Hz
 //   onEvent(e)                         (optional) sees every room event before it goes out -- the server pays
@@ -21,7 +21,7 @@ export const LOBBY_GRACE = 12;
 /** A player's seat is held longer: their bean waits in the match for them. */
 export const PLAY_GRACE = 60;
 const BOARD_EVERY = 3;   // ticks: at most 10 board views a second
-const SNAP_EVERY = 2;    // ticks: 15 race snapshots a second
+const SNAP_EVERY = 2;    // ticks: 15 match snapshots a second
 
 const randomId = (n = 16) => {
   const b = new Uint8Array(n);

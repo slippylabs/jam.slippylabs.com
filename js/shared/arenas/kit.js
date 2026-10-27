@@ -1,8 +1,8 @@
-// Shorthand for authoring courses. Every helper returns a plain authored
-// piece for geom.js compilePrim(); nothing here knows about physics.
+// Shorthand for authoring arenas (Tumble Rush's course kit). Every helper
+// returns a plain authored piece for geom.js compilePrim(); nothing here
+// knows about physics.
 //
-// Coordinates: x across (screen-right is -x when looking down the course),
-// y up, z down the course from the start (z = 0) to the finish.
+// Coordinates: x across, y up, z along the pitch (arenas/stadium.js).
 
 const { atan2, hypot, cos, sin } = Math;
 
@@ -41,19 +41,6 @@ export const spin = (piece, w, px = piece.x, pz = piece.z, ph = 0) => ({ ...piec
 /** A jelly pad sitting FLUSH in the floor (1 cm proud): a raised pad's edge stops a runner dead before it bounces them. */
 export const pad = (x, top, z, pow = 15.5, o = {}) => box(x, top + 0.01 - 0.25, z, 3, 0.5, 3, { mat: 'bounce', pow, color: C.lime, ...o });
 
-/**
- * A hopper the balls of a ramp drop out of (v1.7): a ghost bar `drop` above the lane where balls land at
- * (y, z), on two ghost legs. A ball's path starts INSIDE it, at [x, y + drop, z], so it wraps round out of
- * sight and is seen falling for a moment -- not popping into being on the ramp beside you at the top.
- */
-export function hopper(w, y, z, r, drop, o = {}) {
-  const hy = y + drop, foot = y - r - 0.5;
-  return [
-    box(0, hy + 0.2, z, w, 2 * r + 1.0, 2 * r + 0.8, { ghost: true, ...o }),
-    ...[-1, 1].map((s) => post(s * (w / 2 + 0.4), (foot + hy) / 2, z, 0.35, hy - foot, { ghost: true, color: o.color2 ?? o.color })),
-  ];
-}
-
 /** A hammer: a hazard head on a (ghost) arm, swinging across the course about a pivot `len` above the head. */
 export function hammer(x, z, pivotY, len, { a = 1.1, w = 2, ph = 0, head = [3, 2.2, 2.2], color = C.red, color2 = C.white } = {}) {
   const motion = { type: 'swing', axis: 'z', a, w, ph, p: [x, pivotY, z] };
@@ -62,6 +49,3 @@ export function hammer(x, z, pivotY, len, { a = 1.1, w = 2, ph = 0, head = [3, 2
     box(x, pivotY - len / 2, z, 0.3, len, 0.3, { ghost: true, color: '#9aa7c7', motion }),
   ];
 }
-
-/** A small deterministic hash in [0, 1), for scattering phases. */
-export const hash01 = (i) => { const v = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return v - Math.floor(v); };

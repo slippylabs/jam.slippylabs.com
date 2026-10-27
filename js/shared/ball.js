@@ -15,8 +15,9 @@
 //      PASS   a pass in flight to `rcv` (becomes LOOSE if it touches anything)
 //      DEAD   in the net after a goal, or waiting above the centre spot for the whistle
 
-import { BALL, SHOT, PASS, DT, BIG } from './rules.js';
-import { pose, contactSphere, velocityAt } from './geom.js';
+import { BALL, SHOT, PASS, DT, ST, PHYS } from './rules.js';
+import { pose, contactSphere, velocityAt, wrap, q4 } from './geom.js';
+import { scaleOf } from './physics.js';
 
 const { hypot, max, min, atan, atan2, sin, cos, sqrt, tan, abs } = Math;
 
@@ -28,11 +29,9 @@ export const SH = { PERFECT: 1, TAP: 2, OVER: 4, PASS: 8, SHOT: 16 };
 export const BALL_RULES = { downOnly: true, rescue: true };
 
 export const BFIELDS = ['st', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'bt', 'own', 'last', 'lt', 'tid', 'rcv', 'lk', 'lkT', 'sh', 'sx', 'sz', 'g'];
-const q4 = (v) => Math.round(v * 1e4) / 1e4;
 export function quantizeBall(B) { for (const k of BFIELDS) if (k !== 'bt') B[k] = q4(B[k]); return B; }
 export const packBall = (B) => BFIELDS.map((k) => B[k]);
 export function unpackBall(a) { const B = {}; BFIELDS.forEach((k, i) => { B[k] = a[i]; }); return B; }
-const wrap = (a) => atan2(sin(a), cos(a));
 
 export function newBall(x = 0, y = 6, z = 0, t = 0) {
   const B = {};
@@ -49,10 +48,9 @@ export function placeBall(B, x, y, z, t, st = BST.LOOSE) {
 }
 
 /** Where a carrier holds the ball: overhead, a touch in front. */
-const big = (b) => (b.bg > 0 ? BIG.scale : 1);
-export function handPoint(b) { const k = big(b); return [b.x + 0.05 * k * sin(b.f), b.y + BALL.hold * k, b.z + 0.05 * k * cos(b.f)]; }
+export function handPoint(b) { const k = scaleOf(b); return [b.x + 0.05 * k * sin(b.f), b.y + BALL.hold * k, b.z + 0.05 * k * cos(b.f)]; }
 /** Where a grab reaches to: in front, chest-high (higher in the air: a jump-grab). */
-export function grabPoint(b) { const k = big(b); return [b.x + 0.35 * k * sin(b.f), b.y + (b.g ? 0.9 : 1.3) * k, b.z + 0.35 * k * cos(b.f)]; }
+export function grabPoint(b) { const k = scaleOf(b); return [b.x + 0.35 * k * sin(b.f), b.y + (b.g ? 0.9 : 1.3) * k, b.z + 0.35 * k * cos(b.f)]; }
 
 /** The ball in carrier b's hands. */
 export function holdBall(B, b, seat, t) {
@@ -83,7 +81,7 @@ export function stepBall(B, C, dt = DT) {
       const P = pose(p, t);
       if (!contactSphere(p, P, B.x, B.y, B.z, r, hit)) continue;
       B.x += hit.nx * hit.pen; B.y += hit.ny * hit.pen; B.z += hit.nz * hit.pen;
-      const v = velocityAt(p, P, t, h, hit.px, hit.py, hit.pz, 25);
+      const v = velocityAt(p, P, t, h, hit.px, hit.py, hit.pz, PHYS.primVelCap);
       const rvx = B.vx - v[0], rvy = B.vy - v[1], rvz = B.vz - v[2];
       const vn = rvx * hit.nx + rvy * hit.ny + rvz * hit.nz;
       const rim = p.mat === 'rim';
@@ -107,7 +105,7 @@ export function stepBall(B, C, dt = DT) {
     // Rolling: drag on the ground, and a slow ball comes to rest (riding whatever it rests on).
     if (B.g) {
       const gr = C.groundBelow(B.x, B.y, B.z, t, r + 0.1);
-      const gv = gr ? velocityAt(gr.prim, pose(gr.prim, t), t, h, B.x, gr.y, B.z, 25) : [0, 0, 0];
+      const gv = gr ? velocityAt(gr.prim, pose(gr.prim, t), t, h, B.x, gr.y, B.z, PHYS.primVelCap) : [0, 0, 0];
       const dx = B.vx - gv[0], dz = B.vz - gv[2], sp = hypot(dx, dz);
       if (sp < BALL.sleep) { B.vx = gv[0]; B.vz = gv[2]; } else { const k = max(0, sp - BALL.roll * h) / sp; B.vx = gv[0] + dx * k; B.vz = gv[2] + dz * k; }
       if (abs(B.vy) < 0.6) B.vy = max(B.vy, 0);
@@ -206,7 +204,7 @@ export function passTarget(b, seat, beans) {
   let best = -1, bs = Infinity;
   for (let k = 0; k < beans.length; k++) {
     const c = beans[k];
-    if (!c || k === seat || c.tm !== b.tm || c.st === 4) continue;
+    if (!c || k === seat || c.tm !== b.tm || c.st === ST.POOF) continue;
     const dx = c.x - b.x, dz = c.z - b.z, d = hypot(dx, dz);
     const off = abs(wrap(atan2(dx, dz) - b.ay));
     const s = (off <= PASS.cone ? 0 : 10) + off / 0.6 + d / 30;
@@ -258,7 +256,7 @@ export function popBall(B, victim, seat, ux, uz, t, soft = false) {
  * (The room decides whose hoop it is: you cannot dunk on your own.)
  */
 export function dunkHoop(b, C) {
-  if (!b.hb || b.g || b.st !== 0 || b.vy > 3) return -1;
+  if (!b.hb || b.g || b.st !== ST.RUN || b.vy > 3) return -1;
   const h = handPoint(b);
   for (const H of C.hoops) {
     if (hypot(h[0] - H.x, h[2] - H.z) <= 1.1 && h[1] >= H.y + 0.05 && h[1] <= H.y + 1.3) return H.k;
@@ -269,5 +267,5 @@ export function dunkHoop(b, C) {
 /** Can bean b's grab (its reach open) take a ball at (x, y, z)? */
 export function inReach(b, x, y, z) {
   const g = grabPoint(b);
-  return hypot(g[0] - x, g[1] - y, g[2] - z) <= (b.g ? BALL.grabR : BALL.grabRAir) * big(b);
+  return hypot(g[0] - x, g[1] - y, g[2] - z) <= (b.g ? BALL.grabR : BALL.grabRAir) * scaleOf(b);
 }

@@ -11,8 +11,9 @@ import { createInput, isTouch } from './input.js';
 import { connectOnline, connectSolo, store } from './net.js';
 import { createMatchClient } from './matchclient.js';
 import { getArena } from './shared/arenas/index.js';
+import { wrap } from './shared/geom.js';
 import { idealShot, perfectBand, handPoint, BST } from './shared/ball.js';
-import { EV, ST, PROTOCOL, SEATS, TEAMS, PHYS, SHOT, TIMING, MATCH, HYPE, ABILITIES, PADS, teamOf } from './shared/rules.js';
+import { EV, ST, PROTOCOL, SEATS, TEAMS, PHYS, SHOT, TIMING, MATCH, HYPE, ABILITIES, ABILITY, PADS, BIG, teamOf } from './shared/rules.js';
 import { sfx, setMuted, isMuted, song, setIntensity, stinger, setPaused, setVolume, getVolume, kit as audioKit } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -23,13 +24,14 @@ const canvas = $('view');
 const stage = createStage(canvas);
 const input = createInput(document.body, canvas);
 const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 1600);
-const LIVE = new Set(['warm', 'kick', 'play', 'goal', 'buzzer']);
+// (room.js's PLAYING; its LIVE also counts the results)
+const PLAYING = new Set(['warm', 'kick', 'play', 'goal', 'buzzer']);
 
 const G = {
   conn: null, seat: -1, board: null, boardAt: 0, skipRes: null, resSeen: null, world: null, arenaId: null, C: null,
   beans: [], beanMatch: null, mc: null, puffs: null, frame: null, ballViews: [], padViews: new Map(), rocketViews: new Map(),
   cam: { yaw: 0, el: 0.32, dist: 8.5, tx: 0, ty: 1, tz: 0, snap: true }, ballCam: false,
-  lastPhase: '', countShown: null, bannerT: 0, promptT: 0, subT: 0, menu: false,
+  lastPhase: '', countShown: null, bannerT: 0, promptT: 0, subT: 0, menu: false, offline: false, hypeSaid: false,
 };
 window.__jam = { G, stage, camera, audio: audioKit };
 
@@ -87,7 +89,7 @@ function drawObjects(fr, dt) {
     let m = G.padViews.get(id);
     if (!m) { m = new THREE.Mesh(padGeo, padMats); m.castShadow = !PERF_LITE; G.world.scene.add(m); G.padViews.set(id, m); G.puffs?.burst(x, y, z, '#ffe066', 8); }
     m.position.set(x, y - PADS.h / 2, z);
-    m.scale.set(1, 0.6 + 0.4 * (uses / 3), 1);
+    m.scale.set(1, 0.6 + 0.4 * (uses / PADS.uses), 1);
   }
   for (const [id, m] of G.padViews) if (!seen.has(`p${id}`)) { G.world.scene.remove(m); G.padViews.delete(id); G.puffs?.burst(m.position.x, m.position.y + 0.3, m.position.z, '#ffffff', 6); }
   const live = new Set();
@@ -171,7 +173,7 @@ function leave(msg = '') {
   G.ballViews = [];
   G.world?.hoops.setTeam(-1);
   document.exitPointerLock?.();
-  document.body.dataset.racing = '0';
+  document.body.dataset.playing = '0';
   input.setTouch(false);
   show('title');
   song(null);
@@ -218,7 +220,6 @@ function reloadOnce(proto = '?') {
 
 // ------------------------------------------------------------ board (lobby / match / results)
 function onBoard(b) {
-  const prev = G.board;
   G.board = b; G.boardAt = performance.now();
   ensureWorld(b.match?.arena ?? b.settings.arena);
   setBeans(b.match);
@@ -239,8 +240,8 @@ function onBoard(b) {
     if (b.phase === 'lobby' || b.phase === 'results') setMenu(false);
     G.lastPhase = b.phase;
   }
-  const playing = LIVE.has(b.phase);
-  document.body.dataset.racing = playing ? '1' : '0';
+  const playing = PLAYING.has(b.phase);
+  document.body.dataset.playing = playing ? '1' : '0';
   document.body.dataset.touch = isTouch() ? '1' : '0';
   input.setTouch(playing && isTouch());
   const resKey = `${b.code}:${b.results?.n}`;
@@ -250,7 +251,6 @@ function onBoard(b) {
   if ((b.phase === 'lobby' && !keep) || early) { show('lobby'); renderLobby(b); }
   else if (b.phase === 'results' || keep) { show('results'); renderResults(b); }
   else { show(null); renderHudStatic(b); }
-  void prev;
 }
 
 let lobbyKey = '';
@@ -307,7 +307,7 @@ function renderLobby(b) {
     bt.className = mine ? 'on' : '';
     bt.setAttribute('aria-pressed', String(mine));
     bt.innerHTML = `${a.name}<small>${a.blurb}</small>`;
-    bt.disabled = me < 0 || b.phase !== 'lobby';
+    bt.disabled = me < 0 || (b.phase !== 'lobby' && b.phase !== 'results');
     bt.onclick = () => G.conn?.send('cmd', { c: 'ability', a: a.id });
     ab.appendChild(bt);
   }
@@ -372,7 +372,6 @@ function renderHudStatic(b) {
 
 // ------------------------------------------------------------ events
 function onEvent(e) {
-  const fr = G.frame;
   switch (e.ev) {
     case 'goal': {
       const H = G.C.hoops.find((h) => h.team !== e.team);
@@ -410,10 +409,10 @@ function onEvent(e) {
       break;
     case 'ability': {
       const nm = e.seat === G.seat ? 'You' : nameOf(e.seat);
-      const what = e.ab === 1 ? 'went BIG!' : e.ab === 2 ? 'threw a Bounce Pad!' : 'fired a Confetti Crash!';
+      const what = e.ab === ABILITY.BIG ? 'went BIG!' : e.ab === ABILITY.PAD ? 'threw a Bounce Pad!' : 'fired a Confetti Crash!';
       if (e.seat !== G.seat) toast(`${nm} ${what}`);
-      if (e.ab === 1) G.puffs?.confetti(G.frame?.beans?.[e.seat]?.x ?? 0, 0, G.frame?.beans?.[e.seat]?.z ?? 0, 20);
-      sfx(e.ab === 1 ? 'grow' : 'hype', e.seat === G.seat ? 1 : 0.6);
+      if (e.ab === ABILITY.BIG) G.puffs?.confetti(G.frame?.beans?.[e.seat]?.x ?? 0, 0, G.frame?.beans?.[e.seat]?.z ?? 0, 20);
+      sfx(e.ab === ABILITY.BIG ? 'grow' : 'hype', e.seat === G.seat ? 1 : 0.6);
       break;
     }
     case 'boom':
@@ -423,6 +422,7 @@ function onEvent(e) {
       if (e.hit.includes(G.seat)) toast(`${nameOf(e.own)}'s Confetti Crash got you!`);
       else if (e.own === G.seat && e.hit.length) toast(e.pops ? 'Confetti Crash! Ball loose!' : `Confetti Crash! ${e.hit.length} flattened`);
       break;
+    case 'noRoom': if (e.seat === G.seat) toast('No room for a Bounce Pad there -- your Hype is kept'); break;
     case 'bigHit':
       if (e.victim === G.seat) toast(`Flattened by ${nameOf(e.big)}, the Big Bean!`);
       break;
@@ -435,7 +435,6 @@ function onEvent(e) {
     }
     default: break;
   }
-  void fr;
 }
 function ownEvents(ev, b) {
   const snd = ev & EV.POOF ? 'poof' : ev & EV.BOING ? 'boing' : ev & EV.THUD ? 'thud' : ev & EV.TACKLE ? 'tackle'
@@ -523,7 +522,6 @@ function loop(now) {
   if (G.promptT && now > G.promptT) { $('h-prompt').hidden = true; G.promptT = 0; }
 }
 
-const W = { x: 13, z: 26.5, y: 15 };
 function followCam(fr, dt, look) {
   const c = G.cam;
   c.yaw += look.yaw;
@@ -537,7 +535,7 @@ function followCam(fr, dt, look) {
   if (G.ballCam && fr.me && ball && !(fr.me.hb && fr.me.ca)) {
     if (!(ball.st === BST.HELD && ball.own === G.seat)) {
       const want = Math.atan2(ball.x - s.x, ball.z - s.z);
-      let d = want - c.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      const d = wrap(want - c.yaw);
       c.yaw += d * (1 - Math.exp(-dt * 5));
     }
   }
@@ -555,10 +553,10 @@ function followCam(fr, dt, look) {
   let dist = c.dist * c.zoom;
   for (let i = 0; i < 6; i++) {
     const px = c.tx - fx * dist * ce, pz = c.tz - fz * dist * ce;
-    if (Math.abs(px) <= W.x && Math.abs(pz) <= W.z) break;
+    if (Math.abs(px) <= G.C.bounds.x - 0.5 && Math.abs(pz) <= G.C.bounds.z - 0.5) break;
     dist *= 0.82;
   }
-  camera.position.set(c.tx - fx * dist * ce, Math.min(W.y, c.ty + dist * se + 0.6), c.tz - fz * dist * ce);
+  camera.position.set(c.tx - fx * dist * ce, Math.min(G.C.bounds.y - 2, c.ty + dist * se + 0.6), c.tz - fz * dist * ce);
   camera.lookAt(c.tx + fx * 2, c.ty + 0.3, c.tz + fz * 2);
   G.world.sun.follow(c.tx, c.ty, c.tz);
 }
@@ -583,7 +581,7 @@ function resultsNext(now) {
 const V3 = new THREE.Vector3();
 function hud(now) {
   const b = G.board;
-  if (!b || !LIVE.has(b.phase)) return;
+  if (!b || !PLAYING.has(b.phase)) return;
   const fr = G.frame;
   const snap = fr?.newest;
   const sc = snap?.sc || b.match?.score || [0, 0];
@@ -613,10 +611,10 @@ function hud(now) {
   ring.hidden = !me || input.touchShown;
   ring.querySelector('span').textContent = input.padConnected ? 'B' : 'F';
   // The Hype ring: fills with the meter, rainbow when full (and while you are big, how long is left).
-  const hy = me ? Math.min(1, me.hy / HYPE.max) : 0, abName = me ? ['', 'Big', 'Pad', 'Rocket'][me.ab] || '' : '';
+  const hy = me ? Math.min(1, me.hy / HYPE.max) : 0, abName = me ? ABILITIES[me.ab]?.short || '' : '';
   const ringH = $('h-hype');
   ringH.hidden = !me || input.touchShown;
-  ringH.style.setProperty('--hype', (me && me.bg > 0 ? me.bg / 10 : hy).toFixed(3));
+  ringH.style.setProperty('--hype', (me && me.bg > 0 ? me.bg / BIG.secs : hy).toFixed(3));
   ringH.classList.toggle('ready', hy >= 1);
   ringH.querySelector('span').textContent = input.padConnected ? 'LT' : 'R';
   ringH.querySelector('small').textContent = me && me.bg > 0 ? `BIG ${Math.ceil(me.bg)}s` : abName;
@@ -632,7 +630,7 @@ function hud(now) {
     ch.classList.toggle('over', p > 1);
     const h = handPoint(me);
     const I = idealShot(G.C, me.tm, h[0], h[1], h[2]);
-    let off = G.cam.yaw - I.yaw; off = Math.atan2(Math.sin(off), Math.cos(off));
+    const off = wrap(G.cam.yaw - I.yaw);
     const band = $('h-band');
     if (Number.isFinite(I.v) && Math.abs(off) <= SHOT.cone && I.p <= 1) {
       const w = perfectBand(I.v), scale = SHOT.full / SHOT.maxHold;
@@ -713,7 +711,7 @@ $('m-resume').onclick = () => setMenu(false);
 $('m-end').onclick = () => { G.conn?.send('cmd', { c: 'end' }); setMenu(false); };
 $('m-skip').onclick = () => { G.conn?.send('cmd', { c: 'skip' }); setMenu(false); };
 $('m-leave').onclick = () => { setMenu(false); leave(); };
-const playingNow = () => LIVE.has(G.board?.phase);
+const playingNow = () => PLAYING.has(G.board?.phase);
 input.onPress((k) => {
   if (k === 'menu' && playingNow()) setMenu(!G.menu);
   if (k === 'cam' && playingNow()) { G.ballCam = !G.ballCam; sfx('select'); }

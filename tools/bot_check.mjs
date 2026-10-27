@@ -23,12 +23,15 @@ check(sum('pop') > 5 * SEEDS, 'they tackle the ball loose', sum('pop'));
 check(dunks > 0, 'they dunk', dunks);
 check(shots > 0 && perfect / shots > 0.3 && perfect / shots < 0.97, 'their releases are often, but not always, perfect', `${perfect}/${shots}`);
 const median = (a) => { const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
-const spacing = median(runs.flatMap((r) => r.spacing));
+const near = (sp) => sp.filter((d) => d < 2.5).length / sp.length;     // how often a teammate is right on top of you
+const sp0 = runs.flatMap((r) => r.spacing), spacing = median(sp0), clump = near(sp0);
 check(spacing > 4, 'they spread out (median distance to the nearest teammate, our ball)', `${spacing.toFixed(1)} m`);
+check(clump < 0.16, 'they rarely bunch up (a teammate within 2.5 m)', `${(clump * 100).toFixed(1)}% of the time`);
 const stuck = runs.reduce((a, r) => a + r.stuck, 0);
 check(stuck <= SEEDS, 'nobody stands frozen for long', `${stuck} four-second freezes in ${SEEDS} matches`);
+// (The median barely moves without the rule -- 6.3 vs 6.7 m, a flaky control; how often they bunch up does.)
 BOT_TUNING.antiClump = false;
-const clumped = median([simMatch(101), simMatch(102)].flatMap((r) => r.spacing));
+const off = near(runs.slice(0, 4).map((r) => simMatch(r.seed)).flatMap((r) => r.spacing));
 BOT_TUNING.antiClump = true;
-control(clumped < spacing - 0.4, `anti-clump off: the spacing drops (${clumped.toFixed(1)} m)`);
+control(off > clump * 1.2, `anti-clump off: they bunch up more (${(off * 100).toFixed(1)}%)`);
 done('bot_check');

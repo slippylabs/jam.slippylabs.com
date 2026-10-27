@@ -48,7 +48,7 @@ export function createInput(root, canvas) {
   const press = (k) => { for (const fn of listeners) fn(k); };
   const MOVE = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
   const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName);
-  const playing = () => root.dataset.racing === '1';
+  const playing = () => root.dataset.playing === '1';
   addEventListener('keydown', (e) => {
     if (typing(e)) return;
     if (e.code === 'Space' && e.target?.closest?.('button, a, summary')) return;

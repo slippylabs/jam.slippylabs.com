@@ -95,12 +95,12 @@ check(bigDunk() === 'dunk', 'Big Bean keeps the ball and dunks with a single jum
 
 // ---- Bounce Pad
 {
-  const room = setup({ ab: ABILITY.PAD, z: -14, f: 0 });
+  const room = setup({ ab: ABILITY.PAD, z: -17, f: 0 });
   const M = room.r.match, me = M.beans[0];
   room.command(0, { c: 'testHype' });
   send(room, { b: BTN.ABILITY });
   const pad = M.pads[0];
-  check(pad && Math.abs(pad.z - (-14 + PADS.throw)) < 0.05 && Math.abs(pad.x) < 0.05, 'a thrown pad lands 4 m ahead', pad && `${pad.x} ${pad.z}`);
+  check(pad && Math.abs(pad.z - (-17 + PADS.throw)) < 0.05 && Math.abs(pad.x) < 0.05, 'a thrown pad lands 4 m ahead', pad && `${pad.x} ${pad.z}`);
   // The browser's prediction: my bean, stepped with the arena-with-the-pad, against the room's.
   const local = unpack(pack(me)), Cx = A.with(M.pads.map(padPrim));
   let top = 0, diff = 0;
@@ -114,7 +114,7 @@ check(bigDunk() === 'dunk', 'Big Bean keeps the ball and dunks with a single jum
   check(diff < 1e-6, 'the browser predicts the bounce exactly (the arena with the pad in it)', diff.toExponential(1));
   // CONTROL: the same steps with the pad left out of the prediction.
   const l2 = unpack(pack(me)); void l2;
-  const room2 = setup({ ab: ABILITY.PAD, z: -14, f: 0 });
+  const room2 = setup({ ab: ABILITY.PAD, z: -17, f: 0 });
   room2.command(0, { c: 'testHype' }); room2.input(0, { b: BTN.ABILITY }, ++seq); room2.step();
   const me2 = room2.r.match.beans[0], lc = unpack(pack(me2));
   let d2 = 0;
@@ -123,6 +123,41 @@ check(bigDunk() === 'dunk', 'Big Bean keeps the ball and dunks with a single jum
   // Three bounces and it is gone.
   for (let k = 0; k < 150 && M.pads.length; k++) send(room, { z: Math.sign(pad.z - me.z) * 0.3, x: Math.sign(pad.x - me.x) * 0.3 });
   check(M.pads.length === 0, 'three bounces (or 12 s) use it up');
+}
+
+// A pad thrown at your own backboard (or across a walkway edge, or up a bleacher) lands on flat floor short of
+// it -- never on the board, where its dome swallowed the rim (a review: 25/25 baskets became 0/25).
+{
+  const room = setup({ ab: ABILITY.PAD, z: -22, f: Math.PI });
+  const M = room.r.match;
+  room.command(0, { c: 'testHype' }); send(room, { b: BTN.ABILITY });
+  const pad = M.pads[0];
+  check(pad && pad.y < 0.6, 'a pad thrown at your own backboard lands on the floor, not on the board over the rim', pad && `${pad.y} ${pad.z}`);
+  const r2 = setup({ ab: ABILITY.PAD, x: 7, z: -14, f: Math.PI / 2 });
+  r2.command(0, { c: 'testHype' }); r2.input(0, { b: BTN.ABILITY }, ++seq); r2.step();
+  const p2 = r2.r.match.pads[0];
+  const flat = p2 && [[1.1, 0], [-1.1, 0], [0, 1.1], [0, -1.1]].every(([ox, oz]) => Math.abs(A.groundBelow(p2.x + ox, 5, p2.z + oz, 0).y + 0.25 - p2.y) < 0.09);
+  check(flat, 'a pad thrown toward the bleachers lands where the floor is flat all round it', p2 && `${p2.x} ${p2.y}`);
+}
+// The Hype button only works in play: pressed in a goal celebration it does nothing (and keeps the meter).
+{
+  const room = setup();
+  const M = room.r.match, me = M.beans[0];
+  room.command(0, { c: 'testScore', t: 0, n: 0 });
+  Object.assign(M.balls[0], { st: BST.LOOSE, own: -1, x: 0, y: 4.4, z: 24.5, vx: 0, vy: -1, vz: 0 }); M.balls[0].last = 0; M.balls[0].lt = 0;
+  for (let k = 0; k < 30 && room.phase !== 'goal'; k++) send(room, {});
+  room.command(0, { c: 'testHype' });
+  send(room, { b: BTN.ABILITY });
+  check(room.phase === 'goal' && me.bg === 0 && me.hy === HYPE.max, 'the Hype button does nothing in a goal celebration (the meter is kept)', `${room.phase} ${me.bg} ${me.hy}`);
+}
+// The warm-up pays no Hype and counts no stats.
+{
+  const room = testRoom(9, { fast: false });
+  room.command(0, { c: 'start' });
+  for (let k = 0; k < 450; k++) room.step();          // 15 s of a 20 s warm-up, bots busy
+  const M = room.r.match;
+  const earned = M.beans.some((b) => b && b.hy > 15.5) || M.stats.some((st) => st.steals || st.passes);
+  check(room.phase === 'warm' && !earned, 'the warm-up pays no bonus Hype and counts no stats');
 }
 
 // ---- Confetti Crash
@@ -140,6 +175,12 @@ check(bigDunk() === 'dunk', 'Big Bean keeps the ball and dunks with a single jum
   for (let k = 0; k < 150 && !boom; k++) { send(room, {}); for (const e of room.drainEvents()) if (e.ev === 'boom') boom = e; }
   check(boom && boom.hit.includes(4) && boom.pops === 1 && M.balls[0].st !== BST.HELD, 'it homes in, flattens the carrier and pops the ball');
   check(boom && !boom.hit.includes(1) && mate.st === ST.RUN, 'and spares the teammate beside them');
+  // A Big Bean is no target: the blast cannot hurt one.
+  const r2 = setup({ ab: ABILITY.ROCKET, z: -10, f: 0 });
+  const M2 = r2.r.match;
+  Object.assign(M2.beans[4], { x: 0, z: 0, bg: 5 }); Object.assign(M2.beans[3], { x: 6, z: 2 });
+  r2.command(0, { c: 'testHype' }); r2.input(0, { b: BTN.ABILITY }, ++seq); r2.step();
+  check(M2.rockets[0]?.tgt === 3, 'a rocket passes over a Big Bean for an opponent it can hurt', M2.rockets[0]?.tgt);
 }
 
 // ---- bots
