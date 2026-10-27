@@ -81,7 +81,7 @@ export function makeBean(color, name, { me = false, look = null, team = -1 } = {
 
   // Animation state.
   let phase = 0, wasG = 1, sq = 0, sqv = 0, leanX = 0, leanZ = 0, spinA = 0, flat = 0, puff = null, lastVy = 0;
-  let flip = 0, wasDj = 0, callT = 0;
+  let flip = 0, wasDj = 0, callT = 0, size = 1;
   const vPrev = { x: 0, z: 0 };
 
   let trailT = 0;
@@ -95,6 +95,9 @@ export function makeBean(color, name, { me = false, look = null, team = -1 } = {
     if (worn.trail && trailT <= 0 && Math.hypot(s.vx, s.vy, s.vz) > 2.5 && api.onTrail) { trailT = 0.07; api.onTrail(worn.trail, s.x, s.y + 0.5, s.z); }
     root.position.set(s.x, s.y, s.z);
     root.rotation.y = s.f;
+    // Big Bean: grows (and shrinks back) over a moment, the whole bean -- name tag included.
+    size += ((s.bg > 0 ? 2.5 : 1) - size) * Math.min(1, dt * 7);
+    root.scale.setScalar(size);
     const hs = Math.hypot(s.vx, s.vz);
     // Squash spring: kicked by landing, settles back.
     if (s.g && !wasG) { sqv -= Math.min(6, Math.abs(lastVy) * 0.35 + 1.5); }

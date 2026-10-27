@@ -15,7 +15,7 @@
 //      PASS   a pass in flight to `rcv` (becomes LOOSE if it touches anything)
 //      DEAD   in the net after a goal, or waiting above the centre spot for the whistle
 
-import { BALL, SHOT, PASS, DT } from './rules.js';
+import { BALL, SHOT, PASS, DT, BIG } from './rules.js';
 import { pose, contactSphere, velocityAt } from './geom.js';
 
 const { hypot, max, min, atan, atan2, sin, cos, sqrt, tan, abs } = Math;
@@ -49,9 +49,10 @@ export function placeBall(B, x, y, z, t, st = BST.LOOSE) {
 }
 
 /** Where a carrier holds the ball: overhead, a touch in front. */
-export function handPoint(b) { return [b.x + 0.05 * sin(b.f), b.y + BALL.hold, b.z + 0.05 * cos(b.f)]; }
+const big = (b) => (b.bg > 0 ? BIG.scale : 1);
+export function handPoint(b) { const k = big(b); return [b.x + 0.05 * k * sin(b.f), b.y + BALL.hold * k, b.z + 0.05 * k * cos(b.f)]; }
 /** Where a grab reaches to: in front, chest-high (higher in the air: a jump-grab). */
-export function grabPoint(b) { return [b.x + 0.35 * sin(b.f), b.y + (b.g ? 0.9 : 1.3), b.z + 0.35 * cos(b.f)]; }
+export function grabPoint(b) { const k = big(b); return [b.x + 0.35 * k * sin(b.f), b.y + (b.g ? 0.9 : 1.3) * k, b.z + 0.35 * k * cos(b.f)]; }
 
 /** The ball in carrier b's hands. */
 export function holdBall(B, b, seat, t) {
@@ -268,5 +269,5 @@ export function dunkHoop(b, C) {
 /** Can bean b's grab (its reach open) take a ball at (x, y, z)? */
 export function inReach(b, x, y, z) {
   const g = grabPoint(b);
-  return hypot(g[0] - x, g[1] - y, g[2] - z) <= (b.g ? BALL.grabR : BALL.grabRAir);
+  return hypot(g[0] - x, g[1] - y, g[2] - z) <= (b.g ? BALL.grabR : BALL.grabRAir) * big(b);
 }

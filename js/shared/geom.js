@@ -59,6 +59,8 @@ export function compilePrim(a, id) {
     // only: 'ball' | 'bean' -- collides with that alone (a hoop's rim stops balls, not beans).
     // hidden: collides but is never drawn (the glass above the stands, the roof).
     only: a.only || null, hidden: !!a.hidden,
+    // kick: a bounce pad that also throws you forward (m/s along your facing); padId: which thrown pad it is.
+    kick: a.kick || 0, padId: a.padId ?? null,
     rest: { x: a.x, y: a.y, z: a.z, yaw: a.yaw || 0, pitch: a.pitch || 0, roll: a.roll || 0 },
     motion: a.motion ? { ...a.motion } : null,
   };

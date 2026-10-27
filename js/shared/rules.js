@@ -9,7 +9,7 @@
 // with its dive traded for a double jump, an air dodge and a tackle.
 
 /** Sent in hello. A browser on another protocol reloads once (ES-module imports carry no ?v=). */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 export const SEATS = 6;
 export const TEAM_SIZE = 3;
@@ -65,9 +65,10 @@ export const ST = { RUN: 0, DIVE: 2, TUMBLE: 3, POOF: 4 };
 export const EV = {
   JUMP: 1, BOING: 2, HIT: 4, THUD: 8, DODGE: 16, POOF: 32, SPAWN: 64, TACKLE: 128, TACKLED: 256,
   DJUMP: 512, GRAB: 1024, THROW: 2048, PASS: 4096, CATCH: 8192, DROP: 16384, CALL: 32768, DUNK: 65536,
+  HYPE: 131072,           // used a Hype ability
 };
 
-/** Input buttons, a bitmask on the wire. ABILITY is v1.1's Hype button (not used yet). */
+/** Input buttons, a bitmask on the wire. ABILITY fires your Hype ability (v1.1). */
 export const BTN = { JUMP: 1, ACT: 2, PASS: 4, TACKLE: 8, DODGE: 16, ABILITY: 32 };
 
 /** The Jam Ball. */
@@ -108,6 +109,29 @@ export const SHOT = {
 
 /** Passing: a lob to the teammate you are facing, led to where they are running. */
 export const PASS = { tMin: 0.45, tMax: 1.1, tPerM: 1 / 22, lead: 4, cone: 1.2 };
+
+/**
+ * Hype (v1.1): a meter that fills by itself and faster for playing well; full, it fires the ability you
+ * picked in the lobby. The bonuses are Crown Jam's (tackle 30, pass 30, steal 45, dunk 100), with a basket
+ * and an assist added. The meter's size was never published: at 100 (a dunk maxing it) bots chained Big
+ * Beans and every match ended on the mercy rule inside two minutes; at 200 a bot still fired ~7 a match (the
+ * bonuses pay ~1000 a match). 450 gives a player two or three.
+ */
+export const HYPE = { max: 450, rate: 1, tackle: 30, pass: 30, steal: 45, dunk: 100, goal: 50, assist: 30 };
+export const ABILITY = { BIG: 1, PAD: 2, ROCKET: 3 };
+export const ABILITIES = [
+  null,
+  { id: 1, key: 'big', name: 'Big Bean', blurb: 'Grow huge for 10 s: faster, flattens anyone you touch, keeps the ball' },
+  { id: 2, key: 'pad', name: 'Bounce Pad', blurb: 'Throw down a drum anyone can bounce off: big air, three bounces' },
+  { id: 3, key: 'rocket', name: 'Confetti Crash', blurb: 'A homing rocket: knocks the nearest rival flat and the ball loose' },
+];
+/** Big Bean: bigger (body and reach), faster, no double jump; flattens opponents it touches; only another can stop it. */
+export const BIG = { secs: 10, scale: 2.5, run: 1.2, immune: 1.0, knockH: 9, knockUp: 6 };
+/** The thrown Bounce Pad: lands `throw` m ahead, `uses` bounces or `life` s, a big launch with a forward kick. */
+// (Its collider is a low dome r across, h high: a drum's edge stopped a runner dead -- see hype.js padPrim.)
+export const PADS = { throw: 4, uses: 3, life: 12, r: 1.1, h: 0.25, pow: 19, kick: 5 };
+/** Confetti Crash: a rocket that climbs, then homes onto its target; the blast knocks opponents within r flat. */
+export const ROCKET = { up: 9, speed: 15, turn: 5, home: 0.35, life: 4, r: 3.2, hitR: 1.2, cone: 1.2, range: 30, knockH: 9, knockUp: 7 };
 
 /** The match. */
 export const MATCH = {

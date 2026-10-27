@@ -12,7 +12,7 @@ import { connectOnline, connectSolo, store } from './net.js';
 import { createMatchClient } from './matchclient.js';
 import { getArena } from './shared/arenas/index.js';
 import { idealShot, perfectBand, handPoint, BST } from './shared/ball.js';
-import { EV, ST, PROTOCOL, SEATS, TEAMS, PHYS, SHOT, TIMING, MATCH, teamOf } from './shared/rules.js';
+import { EV, ST, PROTOCOL, SEATS, TEAMS, PHYS, SHOT, TIMING, MATCH, HYPE, ABILITIES, PADS, teamOf } from './shared/rules.js';
 import { sfx, setMuted, isMuted, song, setIntensity, stinger, setPaused, setVolume, getVolume, kit as audioKit } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -27,7 +27,7 @@ const LIVE = new Set(['warm', 'kick', 'play', 'goal', 'buzzer']);
 
 const G = {
   conn: null, seat: -1, board: null, boardAt: 0, skipRes: null, resSeen: null, world: null, arenaId: null, C: null,
-  beans: [], beanMatch: null, mc: null, puffs: null, frame: null, ballViews: [],
+  beans: [], beanMatch: null, mc: null, puffs: null, frame: null, ballViews: [], padViews: new Map(), rocketViews: new Map(),
   cam: { yaw: 0, el: 0.32, dist: 8.5, tx: 0, ty: 1, tz: 0, snap: true }, ballCam: false,
   lastPhase: '', countShown: null, bannerT: 0, promptT: 0, subT: 0, menu: false,
 };
@@ -75,8 +75,48 @@ function ensureWorld(id) {
   stage.show(G.world.scene, camera);
 }
 
+/** The thrown pads and the rockets in flight, drawn from the frame (made and removed as they come and go). */
+const padGeo = new THREE.CylinderGeometry(PADS.r, PADS.r * 1.05, PADS.h, 24);
+const padMats = [new THREE.MeshStandardMaterial({ color: '#ffe066', roughness: 0.4 }), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.3, emissive: new THREE.Color('#ffe066').multiplyScalar(0.3) }), new THREE.MeshStandardMaterial({ color: '#ffe066' })];
+const rocketGeo = new THREE.ConeGeometry(0.22, 0.8, 10); rocketGeo.rotateX(Math.PI / 2);
+function drawObjects(fr, dt) {
+  const seen = new Set();
+  for (const a of fr.pads) {
+    const [id, x, y, z, uses] = a;
+    seen.add(`p${id}`);
+    let m = G.padViews.get(id);
+    if (!m) { m = new THREE.Mesh(padGeo, padMats); m.castShadow = !PERF_LITE; G.world.scene.add(m); G.padViews.set(id, m); G.puffs?.burst(x, y, z, '#ffe066', 8); }
+    m.position.set(x, y - PADS.h / 2, z);
+    m.scale.set(1, 0.6 + 0.4 * (uses / 3), 1);
+  }
+  for (const [id, m] of G.padViews) if (!seen.has(`p${id}`)) { G.world.scene.remove(m); G.padViews.delete(id); G.puffs?.burst(m.position.x, m.position.y + 0.3, m.position.z, '#ffffff', 6); }
+  const live = new Set();
+  for (const r of fr.rockets) {
+    live.add(r.id);
+    let v = G.rocketViews.get(r.id);
+    if (!v) {
+      v = new THREE.Mesh(rocketGeo, new THREE.MeshStandardMaterial({ color: TEAMS[r.tm].color, emissive: new THREE.Color(TEAMS[r.tm].color).multiplyScalar(0.5) }));
+      v.userData.last = [r.x, r.y, r.z]; v.userData.t = 0;
+      G.world.scene.add(v); G.rocketViews.set(r.id, v);
+    }
+    const [lx, ly, lz] = v.userData.last;
+    v.position.set(r.x, r.y, r.z);
+    if (Math.hypot(r.x - lx, r.y - ly, r.z - lz) > 1e-3) v.lookAt(2 * r.x - lx, 2 * r.y - ly, 2 * r.z - lz);
+    v.userData.last = [r.x, r.y, r.z];
+    v.userData.t += dt;
+    if (v.userData.t > 0.05) { v.userData.t = 0; G.puffs?.burst(r.x, r.y, r.z, ['#ff7eb6', '#ffe066', '#7cc8ff', '#6ff0c4'][Math.floor(Math.random() * 4)], 1); }
+  }
+  for (const [id, v] of G.rocketViews) if (!live.has(id)) { G.world.scene.remove(v); v.material.dispose(); G.rocketViews.delete(id); }
+}
+function clearObjects() {
+  for (const m of G.padViews.values()) G.world?.scene.remove(m);
+  for (const v of G.rocketViews.values()) { G.world?.scene.remove(v); v.material.dispose(); }
+  G.padViews.clear(); G.rocketViews.clear();
+}
+
 function setBeans(match) {
   if (G.beanMatch === match?.n) return;
+  clearObjects();
   for (const b of G.beans) if (b) { b.root.parent?.remove(b.root); b.dispose(); }
   G.beans = [];
   G.beanMatch = match?.n ?? null;
@@ -258,6 +298,19 @@ function renderLobby(b) {
     jb.disabled = !free || b.phase !== 'lobby';
     jb.textContent = free ? `Join ${TEAMS[t].name}` : `${TEAMS[t].name} is full`;
   }
+  const ab = $('l-abil');
+  ab.innerHTML = '';
+  for (const a of b.abilities || []) {
+    const bt = document.createElement('button');
+    bt.type = 'button';
+    const mine = b.seats[me]?.ab === a.id;
+    bt.className = mine ? 'on' : '';
+    bt.setAttribute('aria-pressed', String(mine));
+    bt.innerHTML = `${a.name}<small>${a.blurb}</small>`;
+    bt.disabled = me < 0 || b.phase !== 'lobby';
+    bt.onclick = () => G.conn?.send('cmd', { c: 'ability', a: a.id });
+    ab.appendChild(bt);
+  }
   for (const bt of $('l-bots').querySelectorAll('button')) {
     const on = bt.dataset.bots === '1';
     bt.className = b.settings.bots === on ? 'on' : '';
@@ -355,6 +408,24 @@ function onEvent(e) {
     case 'call':
       if (e.seat !== G.seat && teamOf(e.seat) === myTeam()) { toast(`${nameOf(e.seat)}: "Pass to me!"`); G.beans[e.seat]?.call?.(); sfx('call', 0.5); }
       break;
+    case 'ability': {
+      const nm = e.seat === G.seat ? 'You' : nameOf(e.seat);
+      const what = e.ab === 1 ? 'went BIG!' : e.ab === 2 ? 'threw a Bounce Pad!' : 'fired a Confetti Crash!';
+      if (e.seat !== G.seat) toast(`${nm} ${what}`);
+      if (e.ab === 1) G.puffs?.confetti(G.frame?.beans?.[e.seat]?.x ?? 0, 0, G.frame?.beans?.[e.seat]?.z ?? 0, 20);
+      sfx(e.ab === 1 ? 'grow' : 'hype', e.seat === G.seat ? 1 : 0.6);
+      break;
+    }
+    case 'boom':
+      G.puffs?.confetti(e.x, e.y - 3, e.z, PERF_LITE ? 20 : 40);
+      G.puffs?.burst(e.x, e.y, e.z, '#ffe066', 10);
+      sfx('boom', Math.max(0.3, 1 - Math.hypot(e.x - camera.position.x, e.z - camera.position.z) / 40));
+      if (e.hit.includes(G.seat)) toast(`${nameOf(e.own)}'s Confetti Crash got you!`);
+      else if (e.own === G.seat && e.hit.length) toast(e.pops ? 'Confetti Crash! Ball loose!' : `Confetti Crash! ${e.hit.length} flattened`);
+      break;
+    case 'bigHit':
+      if (e.victim === G.seat) toast(`Flattened by ${nameOf(e.big)}, the Big Bean!`);
+      break;
     case 'matchOver': {
       const mine = myTeam();
       if (mine >= 0 && e.winner === mine) stinger('win', 0.8);
@@ -368,7 +439,7 @@ function onEvent(e) {
 }
 function ownEvents(ev, b) {
   const snd = ev & EV.POOF ? 'poof' : ev & EV.BOING ? 'boing' : ev & EV.THUD ? 'thud' : ev & EV.TACKLE ? 'tackle'
-    : ev & EV.THROW ? 'throw' : ev & EV.PASS ? 'pass' : ev & EV.DODGE ? 'dive' : ev & EV.DJUMP ? 'djump' : ev & EV.JUMP ? 'jump'
+    : ev & EV.HYPE ? null : ev & EV.THROW ? 'throw' : ev & EV.PASS ? 'pass' : ev & EV.DODGE ? 'dive' : ev & EV.DJUMP ? 'djump' : ev & EV.JUMP ? 'jump'
       : ev & EV.GRAB ? 'grab' : ev & EV.CALL ? 'call' : ev & EV.SPAWN ? 'spawn' : null;
   if (snd) sfx(snd);
   if (ev & EV.CALL) toast('"Pass to me!"');
@@ -434,6 +505,7 @@ function loop(now) {
         ballSeen[k] = s ? { vy: s.vy ?? 0 } : null;
       });
       for (let k = fr.balls.length; k < G.ballViews.length; k++) G.ballViews[k]?.update(null, dt, null);
+      drawObjects(fr, dt);
       followCam(fr, dt, look);
       const fix = window.__jam.camFix?.(fr);
       if (fix) { camera.position.set(...fix.pos); camera.lookAt(...fix.look); }
@@ -469,7 +541,7 @@ function followCam(fr, dt, look) {
       c.yaw += d * (1 - Math.exp(-dt * 5));
     }
   }
-  const tx = s.x, ty = s.y + 1.3, tz = s.z;
+  const tx = s.x, ty = s.y + 1.3 * (c.zoom ?? 1), tz = s.z;
   if (c.snap || Math.hypot(tx - c.tx, ty - c.ty, tz - c.tz) > 8) { c.tx = tx; c.ty = ty; c.tz = tz; c.snap = false; }
   else {
     const k = 1 - Math.exp(-dt * 16), ky = 1 - Math.exp(-dt * 7);
@@ -477,8 +549,10 @@ function followCam(fr, dt, look) {
   }
   const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
   const ce = Math.cos(c.el), se = Math.sin(c.el);
+  // A Big Bean is seen from further back (eased in and out with its growing).
+  c.zoom = (c.zoom ?? 1) + (((s.bg > 0) ? 1.9 : 1) - (c.zoom ?? 1)) * (1 - Math.exp(-dt * 4));
   // Pull in toward the bean rather than through the stands: the camera stays inside the stadium.
-  let dist = c.dist;
+  let dist = c.dist * c.zoom;
   for (let i = 0; i < 6; i++) {
     const px = c.tx - fx * dist * ce, pz = c.tz - fz * dist * ce;
     if (Math.abs(px) <= W.x && Math.abs(pz) <= W.z) break;
@@ -538,7 +612,17 @@ function hud(now) {
   const ring = $('h-tackle');
   ring.hidden = !me || input.touchShown;
   ring.querySelector('span').textContent = input.padConnected ? 'B' : 'F';
-  if (me) input.setContext({ dodge: !me.g && !!me.dj && !me.dd, carrying: !!me.hb });
+  // The Hype ring: fills with the meter, rainbow when full (and while you are big, how long is left).
+  const hy = me ? Math.min(1, me.hy / HYPE.max) : 0, abName = me ? ['', 'Big', 'Pad', 'Rocket'][me.ab] || '' : '';
+  const ringH = $('h-hype');
+  ringH.hidden = !me || input.touchShown;
+  ringH.style.setProperty('--hype', (me && me.bg > 0 ? me.bg / 10 : hy).toFixed(3));
+  ringH.classList.toggle('ready', hy >= 1);
+  ringH.querySelector('span').textContent = input.padConnected ? 'LT' : 'R';
+  ringH.querySelector('small').textContent = me && me.bg > 0 ? `BIG ${Math.ceil(me.bg)}s` : abName;
+  if (me && hy >= 1 && !G.hypeSaid) { G.hypeSaid = true; prompt(`HYPE! Press ${input.padConnected ? 'LT' : isTouch() ? 'Hype' : 'R'}: ${ABILITIES[me.ab]?.name}`, true, 2); sfx('call', 0.7); }
+  if (hy < 1) G.hypeSaid = false;
+  if (me) input.setContext({ dodge: !me.g && !!me.dj && !me.dd, carrying: !!me.hb, hype: hy, ability: abName || 'Hype' });
   // The charge meter: how hard, and where the green is from here.
   const ch = $('h-charge');
   if (me && me.hb) {

@@ -86,7 +86,18 @@ async def main():
         await pg.goto(URL)
         await pg.wait_for_timeout(1200)
         check(await js(pg, "() => !document.getElementById('title').hidden && document.title === 'Bean Jam'"), 'the title screen comes up')
-        await solo_to_play(pg, bots=False)
+        await pg.click('#t-solo')
+        await wait_for(pg, "() => !document.getElementById('lobby').hidden")
+        n = await js(pg, "() => document.querySelectorAll('#l-abil button').length")
+        await pg.click('#l-abil button:nth-child(3)')
+        await pg.wait_for_timeout(300)
+        picked = await js(pg, "() => window.__jam.G.board.seats[window.__jam.G.seat].ab")
+        check(n == 3 and picked == 3, f'the lobby offers three Hype abilities, and picking one sticks ({n}, {picked})')
+        await pg.click('#l-abil button:nth-child(1)')
+        await pg.click('#l-bots button[data-bots="0"]')
+        await pg.wait_for_timeout(300)
+        await pg.click('#l-start')
+        await wait_for(pg, "() => window.__jam.G.board?.phase === 'warm'")
         check(await js(pg, "() => !document.getElementById('hud').hidden && document.getElementById('h-clock').textContent === 'WARM-UP'"), 'solo: the warm-up, with the HUD up')
         await js(pg, "() => window.__jam.G.conn.send('cmd', { c: 'skip' })")
         check(await wait_for(pg, "() => window.__jam.G.board?.phase === 'play'", 6000), 'skip the warm-up: the kickoff and the whistle')
@@ -111,6 +122,16 @@ async def main():
             await pg.wait_for_timeout(1500)
             st = await js(pg, "() => window.__jam.G.mc.stats")
             check(st['throws'] >= 1 and st['throwExact'] == st['throws'], f"the shot the browser threw is the room's ({st['throwExact']}/{st['throws']})")
+
+        if not LIVE:
+            # Hype: the ring fills, R fires the ability picked in the lobby (Big Bean by default).
+            await js(pg, "() => window.__jam.G.conn.send('cmd', { c: 'testHype' })")
+            await pg.wait_for_timeout(600)
+            ready = await js(pg, "() => document.getElementById('h-hype').classList.contains('ready')")
+            await pg.keyboard.press('KeyR')
+            await pg.wait_for_timeout(700)
+            big = await js(pg, "() => window.__jam.G.frame.me.bg")
+            check(ready and big > 8, f'Hype: the ring goes rainbow when full and R makes you a Big Bean ({ready}, {big:.1f} s)')
 
         await pg.keyboard.press('Escape')
         await pg.wait_for_timeout(200)
@@ -184,7 +205,7 @@ async def main():
         await ph.wait_for_timeout(1000)
         await solo_to_play(ph, tap=True)
         await ph.wait_for_timeout(800)
-        check(await js(ph, "() => !document.querySelector('.touch').hidden && document.querySelectorAll('.touch .tb').length === 6"), 'phone: the touch controls show in play')
+        check(await js(ph, "() => !document.querySelector('.touch').hidden && document.querySelectorAll('.touch .tb').length === 7"), 'phone: the touch controls (seven, with Hype) show in play')
         # Nothing on the touch cluster overlaps anything else in it.
         over = await js(ph, """() => { const els = [...document.querySelectorAll('.touch .tb, .touch .stick')].map(e => [e.dataset.k, e.getBoundingClientRect()]);
             const hit = []; for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) { const a = els[i][1], c = els[j][1];

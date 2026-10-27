@@ -14,7 +14,7 @@
 //   loose      the two nearest run to where it will come down and grab it;
 //              the third holds back between the ball and our hoop
 
-import { PHYS, BTN, SHOT, BALL, DT } from './rules.js';
+import { PHYS, BTN, SHOT, BALL, DT, HYPE, ABILITY } from './rules.js';
 import { BST, idealShot, handPoint, grabPoint, stepBall } from './ball.js';
 
 const { hypot, atan2, sin, cos, max, min, abs } = Math;
@@ -27,7 +27,7 @@ export function newBotMem(rnd) {
   return {
     skill,
     react: 0.12 + (1 - skill) * 0.25,   // seconds between seeing something and acting on it
-    dec: 0, prev: 0, plan: null, chargeTo: 0, aim: 0,
+    dec: 0, prev: 0, plan: null, chargeTo: 0, aim: 0, abT: 0,
     tx: 0, tz: 0, stuckT: 0, jumpT: 0, grabT: 0, wait: 0, tapT: 0,
     shooty: 0.55 + rnd() * 0.35, side: rnd() < 0.5 ? -1 : 1,
   };
@@ -72,7 +72,7 @@ function walk(b, tx, tz, slow = 0.6) {
 export function botInput(b, C, mem, rnd, view) {
   const { beans, balls, seat } = view;
   let x = 0, z = 0, btn = 0, a = mem.aim;
-  mem.dec -= DT; mem.jumpT -= DT; mem.grabT -= DT; mem.tapT -= DT;
+  mem.dec -= DT; mem.jumpT -= DT; mem.grabT -= DT; mem.tapT -= DT; mem.abT -= DT;
   if (b.st !== 0) { mem.prev = 0; mem.plan = null; return { x: 0, z: 0, b: 0, a }; }
   const team = b.tm;
   const H = C.target(team), OWN = C.own(team);
@@ -196,6 +196,20 @@ export function botInput(b, C, mem, rnd, view) {
       else if (!b.g && !b.dj && dh < 1.6 && dy > 0.9 && b.vy < 1 && mem.jumpT <= 0) { press(BTN.JUMP); mem.jumpT = 0.3; }
     }
     a = mem.aim = atan2(x || sin(b.f), z || cos(b.f));
+  }
+  // Hype full: Big Bean to bulldoze to the hoop (or flatten a nearby carrier), a Bounce Pad thrown just ahead
+  // when closing on the hoop with the ball, Confetti Crash at an opposing carrier in front.
+  if (b.hy >= HYPE.max && b.ab && mem.abT <= 0 && B) {
+    const carrier = B.st === BST.HELD ? beans[B.own] : null;
+    const theirs = carrier && carrier.tm !== team ? carrier : null;
+    const dH = hypot(H.x - b.x, H.z - b.z);
+    let off = 0;
+    if (theirs) { off = atan2(theirs.x - b.x, theirs.z - b.z) - b.f; off = Math.abs(atan2(sin(off), cos(off))); }
+    let hoopOff = atan2(H.x - b.x, H.z - b.z) - b.f; hoopOff = Math.abs(atan2(sin(hoopOff), cos(hoopOff)));
+    const use = b.ab === ABILITY.BIG ? (b.hb && dH < 16) || (theirs && dist2(theirs, b) < 7)
+      : b.ab === ABILITY.PAD ? b.hb && dH > 6 && dH < 10 && hoopOff < 0.5
+        : theirs && dist2(theirs, b) < 22 && off < 1.0;
+    if (use && rnd() < 0.5) { press(BTN.ABILITY); mem.abT = 1; }
   }
   // Stuck against something: hop.
   const want = hypot(x, z), sp = hypot(b.vx, b.vz);

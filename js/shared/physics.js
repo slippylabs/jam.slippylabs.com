@@ -19,7 +19,7 @@
 // record of numbers (FIELDS) rounded to the wire's precision after every step,
 // so a snapshot IS the room's state and a replay starts from exactly it.
 
-import { PHYS as P, ST, EV, BTN, DT, SHOT, BALL } from './rules.js';
+import { PHYS as P, ST, EV, BTN, DT, SHOT, BALL, HYPE, BIG, ABILITY } from './rules.js';
 import { pose, contactSphere, velocityAt } from './geom.js';
 
 const { hypot, max, min, atan2, sin, cos, abs, PI } = Math;
@@ -32,6 +32,8 @@ export const FIELDS = [
   'hb', 'ca', 'ch',         // has the ball, charge armed (by a press while holding), charge seconds
   'tq', 'ay',               // throw released this tick: 1 shot, 2 pass; the aim yaw it went at
   'gw', 'pc',               // grab reach left, "pass to me" cooldown
+  'hy', 'ab', 'bg', 'xh', 'au',   // Hype (0..100), the ability picked, Big Bean seconds left, ability button held,
+                                  // ability fired this tick (its id: the room spawns a pad or a rocket from it)
 ];
 const q4 = (v) => Math.round(v * 1e4) / 1e4;
 
@@ -58,10 +60,13 @@ export function cleanInput(i) {
 /** Before the whistle (bean clock < goAt) nobody moves: the room and the browser mask the same way. */
 export function maskInput(i, bt, goAt) { return bt < goAt - 1e-6 ? { x: 0, z: 0, b: 0, a: i.a } : i; }
 
-export function newBean(C, team, slot, t) {
+/** How big a bean is: Big Bean is BIG.scale times everything (body, reach, where it holds the ball). */
+export const scaleOf = (b) => (b.bg > 0 ? BIG.scale : 1);
+
+export function newBean(C, team, slot, t, ability = ABILITY.BIG) {
   const b = {};
   for (const k of FIELDS) b[k] = 0;
-  b.tm = team; b.sl = slot;
+  b.tm = team; b.sl = slot; b.ab = ability;
   placeAt(b, C);
   b.bt = t;
   b.ev = 0;
@@ -74,7 +79,7 @@ export function placeAt(b, C) {
   b.x = s.x; b.y = s.y; b.z = s.z; b.f = s.f;
   b.vx = b.vy = b.vz = 0; b.gvx = b.gvy = b.gvz = 0;
   b.st = ST.RUN; b.tt = b.tg = 0; b.g = 0; b.co = 0; b.jb = 0; b.sg = 0; b.dj = b.dd = 0; b.tk = 0;
-  b.hb = 0; b.ca = 0; b.ch = 0; b.tq = 0; b.gw = 0;
+  b.hb = 0; b.ca = 0; b.ch = 0; b.tq = 0; b.gw = 0; b.bg = 0; b.au = 0;     // (Hype carries over a kickoff)
   b.ev |= EV.SPAWN;
 }
 
@@ -115,7 +120,7 @@ function control(b, mx, mz, h) {
       const want = atan2(mx, mz), d = wrap(want - b.f), s = P.turn * h;
       b.f = abs(d) <= s ? want : wrap(b.f + Math.sign(d) * s);
     }
-    const run = P.run * (b.hb ? P.carry : 1);
+    const run = P.run * (b.hb ? P.carry : 1) * (b.bg > 0 ? BIG.run : 1);
     const bx = b.g ? b.gvx : 0, bz = b.g ? b.gvz : 0;
     approach(b, bx + mx * run, bz + mz * run, (b.g ? (b.sg > 0 ? P.accStagger : P.accG) : P.accA) * h);
     if (b.jb > 0 && (b.g || b.co < P.coyote)) {
@@ -126,20 +131,22 @@ function control(b, mx, mz, h) {
 }
 
 const hit = { nx: 0, ny: 0, nz: 0, pen: 0, px: 0, py: 0, pz: 0 };
-const SPH = [P.R, P.H - P.R];
 
 function collide(b, C, t, h) {
-  const near = C.near(b.z, P.H + 0.5);
+  const k0 = scaleOf(b), R = P.R * k0, SPH = [R, (P.H - P.R) * k0];
+  const near = C.near(b.z, P.H * k0 + 0.5);
   const poses = near.map((p) => pose(p, t));
   for (let pass = 0; pass < 2; pass++) {
     for (let k = 0; k < near.length; k++) {
       const p = near[k], Pp = poses[k];
       for (const sy of SPH) {
-        if (!contactSphere(p, Pp, b.x, b.y + sy, b.z, P.R, hit)) continue;
+        if (!contactSphere(p, Pp, b.x, b.y + sy, b.z, R, hit)) continue;
         b.x += hit.nx * hit.pen; b.y += hit.ny * hit.pen; b.z += hit.nz * hit.pen;
         const v = velocityAt(p, Pp, t, h, hit.px, hit.py, hit.pz, P.primVelCap);
         if (p.mat === 'bounce' && hit.ny > 0.6) {
           b.vy = p.pow + max(0, v[1]);
+          // A thrown Bounce Pad also kicks you on the way you face (and the room counts the bounce: lp).
+          if (p.kick) { b.vx += sin(b.f) * p.kick; b.vz += cos(b.f) * p.kick; b.lp = p.padId; }
           b.g = 0; b.co = P.coyote; b.jb = 0; b.dj = 0; b.dd = 0;
           if (b.st === ST.DIVE) b.st = ST.RUN;
           b.ev |= EV.BOING;
@@ -178,9 +185,17 @@ function collide(b, C, t, h) {
 export function stepBean(b, i, C, dt = DT) {
   const h = dt / P.sub;
   const mx = i.x, mz = i.z;
-  const j = !!(i.b & BTN.JUMP), act = !!(i.b & BTN.ACT), ps = !!(i.b & BTN.PASS), tk = !!(i.b & BTN.TACKLE), dg = !!(i.b & BTN.DODGE);
-  const jPress = j && !b.jh, aPress = act && !b.ah, pPress = ps && !b.ph, kPress = tk && !b.kh, dPress = dg && !b.dh;
-  b.jh = j ? 1 : 0; b.ah = act ? 1 : 0; b.ph = ps ? 1 : 0; b.kh = tk ? 1 : 0; b.dh = dg ? 1 : 0;
+  const j = !!(i.b & BTN.JUMP), act = !!(i.b & BTN.ACT), ps = !!(i.b & BTN.PASS), tk = !!(i.b & BTN.TACKLE), dg = !!(i.b & BTN.DODGE), xa = !!(i.b & BTN.ABILITY);
+  const jPress = j && !b.jh, aPress = act && !b.ah, pPress = ps && !b.ph, kPress = tk && !b.kh, dPress = dg && !b.dh, xPress = xa && !b.xh;
+  b.jh = j ? 1 : 0; b.ah = act ? 1 : 0; b.ph = ps ? 1 : 0; b.kh = tk ? 1 : 0; b.dh = dg ? 1 : 0; b.xh = xa ? 1 : 0;
+  b.au = 0;
+  // Hype fills by itself (not while you are big), and full, the button fires your ability.
+  b.bg = max(0, b.bg - dt);
+  if (b.bg <= 0) b.hy = min(HYPE.max, b.hy + HYPE.rate * dt);
+  if (xPress && b.hy >= HYPE.max && b.ab && b.st === ST.RUN) {
+    b.hy = 0; b.au = b.ab; b.ev |= EV.HYPE;
+    if (b.ab === ABILITY.BIG) b.bg = BIG.secs;
+  }
   b.sc = max(0, b.sc - dt); b.sg = max(0, b.sg - dt); b.sv = max(0, b.sv - dt); b.tk = max(0, b.tk - dt);
   b.gw = max(0, b.gw - dt); b.pc = max(0, b.pc - dt);
   b.tq = 0;
@@ -210,7 +225,7 @@ export function stepBean(b, i, C, dt = DT) {
   }
   if (jPress) {
     // In the air with the first jump spent (or walked off an edge): the double jump, once.
-    if (b.st === ST.RUN && !b.g && b.co >= P.coyote && !b.dj) {
+    if (b.st === ST.RUN && !b.g && b.co >= P.coyote && !b.dj && b.bg <= 0) {
       b.vy = P.djV;
       const m = hypot(mx, mz);
       if (m > 0.2) {
@@ -276,9 +291,10 @@ export function tackleTarget(b, beans) {
   let best = -1, bd = Infinity;
   for (let k = 0; k < beans.length; k++) {
     const c = beans[k];
-    if (!c || c === b || c.tm === b.tm || c.st === ST.POOF || c.sv > 0 || abs(c.y - b.y) > P.tackleDy) continue;
+    if (!c || c === b || c.tm === b.tm || c.st === ST.POOF || c.sv > 0 || abs(c.y - b.y) > P.tackleDy * scaleOf(b)) continue;
+    if (c.bg > 0 && b.bg <= 0) continue;                // only a Big Bean can stop a Big Bean
     const dx = c.x - b.x, dz = c.z - b.z, d = hypot(dx, dz);
-    if (d > P.tackleReach || d < 1e-6 || (dx * fx + dz * fz) / d < P.tackleCone) continue;
+    if (d > P.tackleReach + P.R * (scaleOf(b) + scaleOf(c) - 2) || d < 1e-6 || (dx * fx + dz * fz) / d < P.tackleCone) continue;
     if (d < bd) { bd = d; best = k; }
   }
   return best;
@@ -312,13 +328,13 @@ export function tackleHit(b, c) {
 
 /** Beans push each other apart (the room only: the browser cannot predict another player). */
 export function separate(beans) {
-  const D = 2 * P.R;
   for (let i = 0; i < beans.length; i++) {
     const a = beans[i];
     if (!a || a.st === ST.POOF) continue;
     for (let k = i + 1; k < beans.length; k++) {
       const c = beans[k];
-      if (!c || c.st === ST.POOF || abs(a.y - c.y) > P.H) continue;
+      if (!c || c.st === ST.POOF || abs(a.y - c.y) > P.H * Math.max(scaleOf(a), scaleOf(c))) continue;
+      const D = P.R * (scaleOf(a) + scaleOf(c));
       const dx = c.x - a.x, dz = c.z - a.z, d = hypot(dx, dz);
       if (d >= D) continue;
       const nx = d > 1e-6 ? dx / d : 1, nz = d > 1e-6 ? dz / d : 0;

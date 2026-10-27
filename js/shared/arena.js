@@ -59,6 +59,25 @@ export function compileArena(def) {
     }
     return hit ? { y: y - best, prim: hit } : null;
   };
+  /**
+   * This arena plus some pieces that come and go (thrown Bounce Pads, v1.1): the same queries, with them
+   * in. The room and the browser both build it from the same pad list, so prediction bounces off them too.
+   */
+  c.with = (extra) => {
+    if (!extra.length) return c;
+    const o = Object.create(c);
+    const add = (base) => (z, pad = 2) => base(z, pad).concat(extra.filter((p) => p.zMax + pad >= z && p.zMin - pad <= z));
+    o.near = add(c.near); o.nearBall = add(c.nearBall);
+    o.groundBelow = (x, y, z, t, maxD = 40) => {
+      let best = c.groundBelow(x, y, z, t, maxD);
+      for (const p of extra) {
+        const d = rayDown(p, pose(p, t), x, y, z);
+        if (d <= maxD && (!best || y - d > best.y)) best = { y: y - d, prim: p };
+      }
+      return best;
+    };
+    return o;
+  };
   /** Is (x, z) inside the walls (with a margin)? */
   c.inside = (x, z, m = 0) => abs(x) <= c.bounds.x - m && abs(z) <= c.bounds.z - m;
   return c;

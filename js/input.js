@@ -4,7 +4,7 @@
 //   const input = createInput(root, canvas);
 //   input.sample()     -> { x, y, b }   stick (x right, y forward, camera-relative) + button bits; clears latches
 //   input.look()       -> { yaw, pitch } camera turn since the last call (radians)
-//   input.onPress(fn)  fn('jump' | 'act' | 'pass' | 'tackle' | 'dodge' | 'cam' | 'menu') on any new press; from a
+//   input.onPress(fn)  fn('jump' | 'act' | 'pass' | 'tackle' | 'dodge' | 'hype' | 'cam' | 'menu') on any new press; from a
 //                      gamepad also 'pad-a' | 'pad-b' | 'up' | 'down' | 'left' | 'right' (menu navigation)
 //   input.setTouch(on) show or hide the on-screen controls
 //
@@ -13,7 +13,8 @@
 //   Pass / "pass to me!" right click, K    pad Y or RB  Pass
 //   Tackle               F, L              pad B        Tackle
 //   Air dodge            Shift, Ctrl       pad LB       Dodge
-//   Ball Cam             V, C              pad LT / R3  Cam
+//   Hype ability         R                 pad LT       Hype (rainbow when full)
+//   Ball Cam             V, C              pad R3       Cam
 //
 // A press is LATCHED until it has been sampled once, so a tap shorter than a
 // 30 Hz tick is never lost between samples. Shooting needs the HOLD: ACT is
@@ -28,16 +29,17 @@ const KEYS = {
   pass: ['KeyK'],
   tackle: ['KeyF', 'KeyL'],
   dodge: ['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight'],
+  hype: ['KeyR'],
   cam: ['KeyV', 'KeyC'],
 };
-const GAME = ['jump', 'act', 'pass', 'tackle', 'dodge'];
-const BIT = { jump: BTN.JUMP, act: BTN.ACT, pass: BTN.PASS, tackle: BTN.TACKLE, dodge: BTN.DODGE };
+const GAME = ['jump', 'act', 'pass', 'tackle', 'dodge', 'hype'];
+const BIT = { jump: BTN.JUMP, act: BTN.ACT, pass: BTN.PASS, tackle: BTN.TACKLE, dodge: BTN.DODGE, hype: BTN.ABILITY };
 
 export function createInput(root, canvas) {
   const keys = new Set();
-  const latch = { jump: false, act: false, pass: false, tackle: false, dodge: false };
+  const latch = { jump: false, act: false, pass: false, tackle: false, dodge: false, hype: false };
   const mouse = { act: false, pass: false };
-  const touch = { x: 0, y: 0, id: null, lookId: null, lx: 0, ly: 0, jump: false, act: false, pass: false, tackle: false, dodge: false };
+  const touch = { x: 0, y: 0, id: null, lookId: null, lx: 0, ly: 0, jump: false, act: false, pass: false, tackle: false, dodge: false, hype: false };
   const look = { yaw: 0, pitch: 0 };
   // createPadReader() returns { pad, update }: the live state is its .pad.
   const padReader = createPadReader();
@@ -91,6 +93,7 @@ export function createInput(root, canvas) {
   ui.hidden = true;
   ui.innerHTML = '<div class="stick" data-k="stick"><div class="nub"></div></div>'
     + '<button class="tb tb-cam" type="button" data-k="cam" aria-label="Ball Cam">Cam</button>'
+    + '<button class="tb tb-hype" type="button" data-k="hype" aria-label="Hype ability">Hype</button>'
     + '<button class="tb tb-dodge" type="button" data-k="dodge">Dodge</button>'
     + '<button class="tb tb-tackle" type="button" data-k="tackle">Tackle</button>'
     + '<button class="tb tb-pass" type="button" data-k="pass">Pass</button>'
@@ -140,7 +143,7 @@ export function createInput(root, canvas) {
     if (Math.hypot(pad.lx, pad.ly) < 0.35) stickDir = '';
     else if (st && !stickDir) { stickDir = st; press(st); }      // one step per push: back to centre re-arms it
     const map = [['jump', B[PAD.A]], ['act', B[PAD.X]], ['act2', B[PAD.RT]], ['pass', B[PAD.Y]], ['pass2', B[PAD.RB]],
-      ['tackle', B[PAD.B]], ['dodge', B[PAD.LB]], ['cam', B[PAD.LT]], ['cam2', B[PAD.R3]], ['menu', B[PAD.START]],
+      ['tackle', B[PAD.B]], ['dodge', B[PAD.LB]], ['hype', B[PAD.LT]], ['cam', B[PAD.R3]], ['menu', B[PAD.START]],
       ['up', B[PAD.DUP]], ['down', B[PAD.DDOWN]], ['left', B[PAD.DLEFT]], ['right', B[PAD.DRIGHT]]];
     for (const [k, b] of map) {
       if (!b) continue;
@@ -158,7 +161,7 @@ export function createInput(root, canvas) {
     let x = pad.lx, y = pad.ly;
     if (pad.dx || pad.dy) { x = pad.dx; y = pad.dy; }
     const held = (b) => !!b?.pressed;
-    return { x, y, jump: held(B[PAD.A]), act: held(B[PAD.X]) || held(B[PAD.RT]), pass: held(B[PAD.Y]) || held(B[PAD.RB]), tackle: held(B[PAD.B]), dodge: held(B[PAD.LB]) };
+    return { x, y, jump: held(B[PAD.A]), act: held(B[PAD.X]) || held(B[PAD.RT]), pass: held(B[PAD.Y]) || held(B[PAD.RB]), tackle: held(B[PAD.B]), dodge: held(B[PAD.LB]), hype: held(B[PAD.LT]) };
   }
   setInterval(() => { if (document.visibilityState === 'visible') pollPad(); }, 33);
 
@@ -200,8 +203,12 @@ export function createInput(root, canvas) {
     onPress(fn) { listeners.push(fn); return () => listeners.splice(listeners.indexOf(fn), 1); },
     setTouch(on) { ui.hidden = !on; },
     /** The touch buttons that only make sense now: Dodge in the air after a double jump. */
-    setContext({ dodge = false, carrying = false } = {}) {
+    setContext({ dodge = false, carrying = false, hype = 0, ability = '' } = {}) {
       ui.classList.toggle('can-dodge', dodge);
+      ui.classList.toggle('hype-ready', hype >= 1);
+      ui.style.setProperty('--hype', String(Math.max(0, Math.min(1, hype))));
+      const hb = ui.querySelector('.tb-hype');
+      if (ability && hb.textContent !== ability) hb.textContent = ability;
       ui.querySelector('.tb-act').textContent = carrying ? 'Shoot' : 'Grab';
       ui.querySelector('.tb-pass').textContent = carrying ? 'Pass' : 'Call';
     },

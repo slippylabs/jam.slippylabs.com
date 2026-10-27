@@ -23,6 +23,7 @@ import { BST, unpackBall, stepBall, launchShot, launchPass, handPoint } from './
 import { DT, ST, EV } from './shared/rules.js';
 import { LITE } from './shared/room.js';
 import { getArena } from './shared/arenas/index.js';
+import { padPrim } from './shared/hype.js';
 
 const INTERP = 0.11;
 const clone = (o) => ({ ...o });
@@ -31,7 +32,7 @@ const liteOf = (a) => { if (!a) return null; const o = {}; LITE.forEach((k, i) =
 export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }) {
   const snaps = [];             // { s, at } newest last
   const pending = [];           // { seq, i } not yet acked
-  let n = null, C = null, seq = 0, acc = 0, pred = null, prev = null, clk = null, goAt = 0;
+  let n = null, C = null, Cx = null, padKey = '', seq = 0, acc = 0, pred = null, prev = null, clk = null, goAt = 0;
   const err = { x: 0, y: 0, z: 0 };      // visual correction offset for my bean, decaying to 0
   const stats = { corrections: 0, maxCorrection: 0, teleports: 0, sent: 0, snaps: 0, big: [], throws: 0, throwExact: 0, throwErr: 0, ballJumps: 0, flightJumps: 0 };
   let live = false;
@@ -49,6 +50,9 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
     if (!m) return;
     if (m.n !== n) reset(m);
     C = getArena(arenaId);
+    // The thrown Bounce Pads: the arena my bean and the ball move in has them in it, as the room's does.
+    const pk = JSON.stringify(m.pads || []);
+    if (pk !== padKey || !Cx) { padKey = pk; Cx = C.with((m.pads || []).map((a) => padPrim({ id: a[0], x: a[1], y: a[2], z: a[3] }))); }
     stats.snaps++;
     snaps.push({ s: m, at: performance.now() / 1000 });
     if (snaps.length > 30) snaps.shift();
@@ -63,8 +67,8 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
         if (S.tid === local.tid) {
           // Compare at one ball clock: step whichever is behind.
           const X = { ...S }, L = { ...local.B };
-          while (X.bt < L.bt - 1e-6 && X.st !== BST.HELD && X.st !== BST.DEAD) stepBall(X, C);
-          while (L.bt < X.bt - 1e-6 && L.st !== BST.HELD && L.st !== BST.DEAD) stepBall(L, C);
+          while (X.bt < L.bt - 1e-6 && X.st !== BST.HELD && X.st !== BST.DEAD) stepBall(X, Cx);
+          while (L.bt < X.bt - 1e-6 && L.st !== BST.HELD && L.st !== BST.DEAD) stepBall(L, Cx);
           local.B = L;
           const e = Math.hypot(X.x - L.x, X.y - L.y, X.z - L.z);
           stats.throws++;
@@ -84,10 +88,10 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
         // Run the room's record up to where the drawn ball was (the same ball clock), and fade any gap
         // between them: none for a ball nobody touched (stepBall is deterministic), a step for a steal.
         const upTo = before ? before.bt : pred ? pred.bt : S.bt;
-        while (v.B.bt < upTo - 1e-6) stepBall(v.B, C);
+        while (v.B.bt < upTo - 1e-6) stepBall(v.B, Cx);
         if (before) {
           // (The room's record can be AHEAD of the drawn ball: then it is the drawn one that catches up.)
-          while (before.bt < v.B.bt - 1e-6) stepBall(before, C);
+          while (before.bt < v.B.bt - 1e-6) stepBall(before, Cx);
           const dx = before.x - v.B.x, dy = before.y - v.B.y, dz = before.z - v.B.z, e = Math.hypot(dx, dy, dz);
           if (e > 0.05) { stats.ballJumps++; if (before.tid === S.tid) stats.flightJumps++; }
           if (e < 3) { v.off.x += dx; v.off.y += dy; v.off.z += dz; } else v.off.x = v.off.y = v.off.z = 0;
@@ -98,7 +102,7 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
     if (!m.me) return;
     while (pending.length && pending[0].seq <= m.ack) pending.shift();
     const base = unpack(m.me);
-    for (const it of pending) stepBean(base, maskInput(it.i, base.bt, goAt), C);
+    for (const it of pending) stepBean(base, maskInput(it.i, base.bt, goAt), Cx);
     base.ev = 0;
     if (pred) {
       const dx = pred.x - base.x, dy = pred.y - base.y, dz = pred.z - base.z;
@@ -149,7 +153,7 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
         stats.sent++;
         prev = clone(pred);
         pred.ev = 0;
-        stepBean(pred, maskInput(i, pred.bt, goAt), C);
+        stepBean(pred, maskInput(i, pred.bt, goAt), Cx);
         if (pred.tq) throwHere();
         if (pred.ev) onOwnEvents(pred.ev, pred);
       }
@@ -199,7 +203,7 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
       if (!v?.S) return null;
       for (const o of [v.off]) { o.x *= k; o.y *= k; o.z *= k; }
       if (local && local.k === k2) {
-        while (local.B.bt < tObs - 1e-6) { local.P = { ...local.B }; stepBall(local.B, C); }
+        while (local.B.bt < tObs - 1e-6) { local.P = { ...local.B }; stepBall(local.B, Cx); }
         return drawn(local.P, local.B, tObs, v.off);
       }
       const S = v.S;
@@ -210,11 +214,16 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
         return { ...S };
       }
       if (S.st === BST.DEAD) return { ...S, x: S.x + v.off.x, y: S.y + v.off.y, z: S.z + v.off.z };
-      while (v.B.bt < tObs - 1e-6) { v.P = { ...v.B }; stepBall(v.B, C); }
+      while (v.B.bt < tObs - 1e-6) { v.P = { ...v.B }; stepBall(v.B, Cx); }
       return drawn(v.P || v.B, v.B, tObs, v.off);
     });
     const incoming = balls.some((x) => x && x.st === BST.PASS && x.rcv === seat);
-    return { beans, me, balls, tObs, rt, ph: newest.s.ph, newest: newest.s, incoming };
+    // Rockets: the room's, drawn INTERP behind like the other beans.
+    const rk = (b.s.rk || []).map((r) => {
+      const o = (a.s.rk || []).find((q) => q[0] === r[0]);
+      return o ? { id: r[0], x: o[1] + (r[1] - o[1]) * u, y: o[2] + (r[2] - o[2]) * u, z: o[3] + (r[3] - o[3]) * u, tm: r[4] } : { id: r[0], x: r[1], y: r[2], z: r[3], tm: r[4] };
+    });
+    return { beans, me, balls, tObs, rt, ph: newest.s.ph, newest: newest.s, incoming, rockets: rk, pads: newest.s.pads || [], C: Cx };
   }
 
   /** Between two ticks of a ball, at time t, plus the fading offset. */

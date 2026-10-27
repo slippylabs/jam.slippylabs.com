@@ -45,6 +45,7 @@
         <li><b>Dunk</b> carry the ball up to the rim and double jump (or bounce off a pad) &mdash; almost always a point</li>
         <li><b>Pass</b> right click / K / Y &mdash; to the teammate you are facing. Without the ball it calls for a pass.</li>
         <li><b>Tackle</b> F / B &mdash; knocks the ball loose from whoever holds it. Once every 1.5 seconds.</li>
+        <li><b>Hype</b> fills as you play (faster for tackles, passes, steals and dunks). Full, press R / LT for the ability you picked in the lobby: <b>Big Bean</b> (huge for 10 s, flattens anyone you touch, still carries and dunks), <b>Bounce Pad</b> (a drum anyone can launch off) or <b>Confetti Crash</b> (a homing rocket that knocks the ball loose).</li>
         <li><b>Ball Cam</b> V / LT &mdash; the camera follows the ball &nbsp; <b>Sound</b> M</li>
       </ul>
     </details>
@@ -66,6 +67,7 @@
       <div class="team t1"><h3>Blue</h3><ol id="l-team1" class="seats" aria-label="Blue team"></ol><button id="l-join1" class="btn small" type="button">Join Blue</button></div>
     </div>
     <div class="settings">
+      <div class="abil"><b>Your Hype ability</b><div id="l-abil" class="seg" role="radiogroup" aria-label="Hype ability"></div></div>
       <div class="set"><span>Bots</span><div id="l-bots" class="seg" role="radiogroup" aria-label="Bots">
         <button type="button" data-bots="1">Fill empty seats</button><button type="button" data-bots="0">Off</button>
       </div></div>
@@ -96,6 +98,7 @@
   </div>
   <div id="h-arrow" class="ball-arrow" hidden aria-hidden="true">&#9650;</div>
   <div id="h-tackle" class="tackle-ring" hidden title="Tackle: F / pad B"><span>F</span><small>tackle</small></div>
+  <div id="h-hype" class="hype-ring" hidden title="Hype: R / pad LT"><span>R</span><small>Hype</small></div>
   <div id="h-cam" class="pill cam" hidden>Ball Cam</div>
   <div id="h-spec" class="spec" hidden>Spectating &mdash; you&rsquo;ll play next match</div>
   <div class="hud-buttons">

@@ -29,7 +29,8 @@ model files.
 | **Pass** / "pass to me!" | right click, K | Y or RB | Pass / Call |
 | **Tackle**: knocks the ball loose | F | B | Tackle |
 | **Air dodge** (after the double jump) | Shift | LB | Dodge |
-| **Ball Cam** | V | LT / R3 | Cam |
+| **Hype ability** (when the meter is full) | R | LT | Hype |
+| **Ball Cam** | V | R3 | Cam |
 
 - **Shooting.** Hold to charge, let go to throw. Face the hoop and the meter shows a **green band**:
   let go in it and the ball drops through. Past 100% the meter goes red and the shot flies long. A quick
@@ -40,6 +41,25 @@ model files.
   and pick it off.
 - **Tackling** knocks the carrier flat and pops the ball loose. Anyone else is just staggered, so
   nobody can be pinned down.
+
+## Hype (v1.1)
+
+The Hype meter fills slowly by itself and much faster for playing well: 30 for a tackle or a caught pass,
+45 for a steal, 100 for a dunk, 50 for a basket and 30 for an assist. Those bonuses are Crown Jam's own;
+the basket and assist values are additions. When the meter is full, R (or LT) fires the ability you
+picked in the lobby:
+
+- **Big Bean.** You grow 2.5 times bigger for 10 seconds and run faster.
+  - Any opponent you touch is knocked flat, and drops the ball if they had it.
+  - A normal tackle can't stop you; only another Big Bean can.
+  - You keep the ball, and a single jump is enough to dunk. You lose the double jump.
+- **Bounce Pad.** A drum lands 4 m ahead of you. Anyone who runs onto it is launched high and forward.
+  It lasts three bounces or 12 seconds.
+- **Confetti Crash.** A rocket climbs, then homes in on the nearest opponent in front of you. The blast
+  knocks every opponent within 3 m flat and pops the ball loose. Teammates are never hit.
+
+The meter's maximum was never published. At 100, bots chained Big Beans and every match ended on the
+mercy rule within two minutes, so it's 450: about two or three abilities per player per match.
 
 ## The stadium
 
@@ -101,6 +121,5 @@ Each check has a CONTROL: a deliberately broken variant that the check must catc
 
 ## Coming next
 
-- **v1.1:** the Hype meter and its three abilities: Big Bean, Bounce Pad and Confetti Crash.
 - **v1.2:** the six club kits, crowns and the locker, emotes, and the podium.
 - **v1.3:** the rotating-hammers arena variant, the Hype Surge, and the 3D Lab card.
