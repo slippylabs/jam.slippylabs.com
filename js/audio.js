@@ -60,6 +60,7 @@ const SOUNDS = {
 export const TITLE_SEED = 41;
 export const ARENA_SEEDS = {
   stadium: [44, 47],
+  hammers: [51, 56],
 };
 /** The song for match `n` in an arena: its two take turns. */
 export const arenaSeed = (arena, n = 1) => { const s = ARENA_SEEDS[arena] || ARENA_SEEDS.stadium; return s[Math.abs(n | 0) % s.length]; };

@@ -87,6 +87,18 @@ mercy rule within two minutes, so it's 450: about two or three abilities per pla
 - **The podium.** After the final whistle the winners stand on a podium on the centre spot, with everyone
   else around it. Everyone is free to move and tackle for 8 seconds, then the results come up.
 
+## Hammer Time and the Hype Surge (v1.3)
+
+Both come from Crown Jam's Jan 30 update.
+
+- **Hammer Time.** The stadium with a rotating hammer in each half, between the centre and the hoop. The
+  head and the outer arm knock you flat and bat the ball; the inner arm only pushes. It turns the same way
+  in both halves, so it throws you toward the hoop on one side of it and away on the other. The host picks
+  the arena in the lobby: the Jam Stadium, Hammer Time, or Random, which never repeats the last one.
+- **The Hype Surge.** For the first 10 minutes of every hour, one ability fills its Hype five times as
+  fast, both by itself and from bonuses. The abilities take turns hour by hour. The lobby shows the current
+  or next surge, and a match keeps the surge it started with.
+
 ## The stadium
 
 A 20 x 50 m grass pitch, mirrored end to end and tinted in each team's colour:
@@ -148,6 +160,7 @@ Each check has a CONTROL: a deliberately broken variant that the check must catc
 - **Network** (needs a running fast server): `node tools/net_check.mjs --url http://127.0.0.1:18045`
 - **Browser:** `tools/browser_check.py` drives the page with Playwright.
 
-## Coming next
+## Pictures
 
-- **v1.3:** the rotating-hammers arena variant, the Hype Surge, and the 3D Lab card.
+`tools/make_shots.py` captures `og-image.png` (the link preview) and the 3D Lab hub's card banner, and
+stamps the image's hash into `index.html`.

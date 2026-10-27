@@ -26,9 +26,9 @@
 // launched at the thrower's clock and fast-forwarded to now, so it flies on
 // the thrower's screen exactly as it does here.
 
-import { SEATS, TEAM_SIZE, DT, TIMING, BOT_NAMES, BTN, EV, ST, BALL, MATCH, PHYS, HYPE, ABILITY, ABILITIES, BIG, PADS, ROCKET, CLUBS, clubOf, EMOTES, EMOTE_CD, PODIUM, teamOf } from './rules.js';
+import { SEATS, TEAM_SIZE, DT, TIMING, BOT_NAMES, BTN, EV, ST, BALL, MATCH, PHYS, HYPE, ABILITY, ABILITIES, BIG, PADS, ROCKET, CLUBS, clubOf, EMOTES, EMOTE_CD, PODIUM, surgeAt, teamOf } from './rules.js';
 import { rand, seedOf, shuffle } from './rng.js';
-import { getArena, ARENA_IDS } from './arenas/index.js';
+import { getArena, ARENA_IDS, ARENA_INFO } from './arenas/index.js';
 import { newBean, stepBean, cleanInput, maskInput, separate, pack, NO_INPUT, tackleTarget, tackleHit, placeAt, knock, scaleOf } from './physics.js';
 import { throwPad, padPrim, podiumPrim, launchRocket, stepRocket, blastVictims } from './hype.js';
 import { BST, SH, newBall, placeBall, stepBall, packBall, holdBall, launchShot, launchPass, popBall, dunkHoop, inReach, handPoint, grabPoint } from './ball.js';
@@ -45,7 +45,9 @@ const LITE = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'f', 'st', 'tt', 'g', 'ev', 'sg',
 const LIVE = new Set(['warm', 'kick', 'play', 'goal', 'buzzer', 'podium', 'results']);
 const PLAYING = new Set(['warm', 'kick', 'play', 'goal', 'buzzer', 'podium']);
 
-export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false, test = false } = {}) {
+// clock: the wall clock (ms), for the hourly Hype Surge -- the server and the Worker pass Date.now; left out (the
+// oracles), there is never a surge, so a seed replays the same match.
+export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false, test = false, clock = null } = {}) {
   const T = fast ? TIMING.fast : TIMING.normal;
   const r = {
     code, fast, solo, test, rs: seedOf(seed), br: { rs: seedOf(Math.imul(seed ^ 0x2545f491, 0x9e3779b1)) },
@@ -114,7 +116,12 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
 
   // ------------------------------------------------------------ matches
   function startMatch() {
-    const C = getArena(r.settings.arena);
+    // Random: either arena but the last one played (from the room's stream, so a seed replays it).
+    let id = r.settings.arena;
+    if (id === 'random') { const pool = ARENA_IDS.filter((a) => a !== r.lastArena); id = pool[Math.floor(rand(r) * pool.length)] || ARENA_IDS[0]; }
+    r.lastArena = id;
+    const C = getArena(id);
+    const surge = clock ? surgeAt(clock()).ab : 0;
     const entrants = new Array(SEATS).fill(null);
     const botNames = shuffle(r, BOT_NAMES);
     let nb = 0;
@@ -132,13 +139,14 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     for (let s = 0; s < SEATS; s++) {
       if (!entrants[s]) continue;
       beans[s] = newBean(C, teamOf(s), s % TEAM_SIZE, r.t, entrants[s].ab);
+      beans[s].hm = surge && entrants[s].ab === surge ? HYPE.surge : 1;
       if (entrants[s].kind === 'bot') mem[s] = newBotMem(brnd);
     }
     r.matchN++;
     r.match = {
       n: r.matchN, arena: C.id, C, entrants, beans, mem,
       q: new Array(SEATS).fill(null).map(() => []), ack: new Array(SEATS).fill(0), lastSeq: new Array(SEATS).fill(0), lastIn: new Array(SEATS).fill(null),
-      pads: [], padPrims: [], Cx: C, rockets: [], objN: 0, podium: false, clubs: r.clubs.slice(), emoteAt: new Array(SEATS).fill(-9),
+      surge, pads: [], padPrims: [], Cx: C, rockets: [], objN: 0, podium: false, clubs: r.clubs.slice(), emoteAt: new Array(SEATS).fill(-9),
       balls: [], hist: [], score: [0, 0], clock: MATCH.clock, ot: 0, goAt: 0, lastMinute: false,
       lastPass: null, last: null, respawn: [], mercy: false, buzzerBeat: false,
       stats: entrants.map(() => ({ goals: 0, dunks: 0, assists: 0, steals: 0, passes: 0, shots: 0 })),
@@ -179,7 +187,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
   // kickoff with up to 335 Hype.)
   function stat(s, k) { if (s >= 0 && r.match.stats[s] && r.phase !== 'warm') r.match.stats[s][k]++; }
   /** Hype for playing well (the room's call: it arrives in your snapshot). */
-  function hype(s, n) { const b = s >= 0 ? r.match?.beans[s] : null; if (b && b.bg <= 0 && r.phase !== 'warm') b.hy = Math.min(HYPE.max, b.hy + n); }   // (none while big)
+  function hype(s, n) { const b = s >= 0 ? r.match?.beans[s] : null; if (b && b.bg <= 0 && r.phase !== 'warm') b.hy = Math.min(HYPE.max, b.hy + n * (b.hm || 1)); }   // (none while big; x5 in a surge)
   /** Seat s plays emote e (v1.2), at most one every EMOTE_CD seconds. */
   function emote(s, e) {
     const M = r.match;
@@ -557,6 +565,11 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       case 'testHype':
         if (!r.test || !M || !M.beans[s]) return 'No';
         M.beans[s].hy = HYPE.max; if (cmd.ab) M.beans[s].ab = Number(cmd.ab); return null;
+      case 'arena':
+        if (!isHost) return 'Only the host can change that';
+        if (r.phase !== 'lobby') return 'Wait for the lobby';
+        if (!ARENA_IDS.includes(cmd.id) && cmd.id !== 'random') return 'No such arena';
+        r.settings.arena = cmd.id; bump(); return null;
       case 'start':
         if (!isHost) return 'Only the host can start';
         if (r.phase !== 'lobby') return 'A match is already on';
@@ -626,9 +639,10 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       settings: { ...r.settings }, solo: r.solo, test: r.test,
       teams: (M ? M.clubs : r.clubs).map((id) => { const c = clubOf(id); return { id: c.id, name: c.name, color: c.main, dark: c.dark, light: c.light, walk: c.walk, accent: c.accent, emblem: c.emblem }; }),
       seats: r.seats.map((x, s) => ({ kind: x.kind, name: x.name, color: kit(s), team: teamOf(s), connected: x.connected, look: x.look, ab: x.ab })),
-      abilities: ABILITIES.filter(Boolean),
+      abilities: ABILITIES.filter(Boolean), arenas: ARENA_INFO,
+      now: clock ? clock() : null,        // the room's wall clock: the lobby reads the Hype Surge off it, not the browser's
       match: M ? {
-        n: M.n, arena: M.arena, score: M.score.slice(), clock: +M.clock.toFixed(2), ot: M.ot, goAt: M.goAt,
+        n: M.n, arena: M.arena, surge: M.surge, score: M.score.slice(), clock: +M.clock.toFixed(2), ot: M.ot, goAt: M.goAt,
         phaseLen: T[r.phase === 'kick' ? 'kick' : r.phase] ?? null,
         entrants: M.entrants.map((e) => (e ? { kind: e.kind, name: e.name, color: e.color, team: e.team, look: e.look, ab: e.ab } : null)),
       } : null,

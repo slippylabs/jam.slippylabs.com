@@ -13,7 +13,7 @@ import { createMatchClient } from './matchclient.js';
 import { getArena } from './shared/arenas/index.js';
 import { wrap } from './shared/geom.js';
 import { idealShot, perfectBand, handPoint, BST } from './shared/ball.js';
-import { EV, ST, PROTOCOL, SEATS, PHYS, SHOT, TIMING, MATCH, HYPE, ABILITIES, ABILITY, PADS, BIG, EMOTES, PODIUM, clubOf, teamOf } from './shared/rules.js';
+import { EV, ST, PROTOCOL, SEATS, PHYS, SHOT, TIMING, MATCH, HYPE, ABILITIES, ABILITY, PADS, BIG, EMOTES, PODIUM, clubOf, surgeAt, SURGE, teamOf } from './shared/rules.js';
 import { createLocker } from './locker.js';
 import { sfx, setMuted, isMuted, song, setIntensity, stinger, setPaused, setVolume, getVolume, kit as audioKit } from './audio.js';
 
@@ -258,6 +258,7 @@ function reloadOnce(proto = '?') {
 // ------------------------------------------------------------ board (lobby / match / results)
 function onBoard(b) {
   G.board = b; G.boardAt = performance.now();
+  if (typeof b.now === 'number') G.clockOffset = b.now - Date.now();
   ensureWorld(b.match?.arena ?? b.settings.arena, b.teams);
   setBeans(b.match);
   // The clubs' colours for the scoreboard, the lobby and the results.
@@ -265,13 +266,14 @@ function onBoard(b) {
   if (b.phase !== G.lastPhase) {
     lobbyKey = '';
     if (b.phase === 'warm') {
-      song('stadium', b.match?.n, 0.25);
+      song(b.match?.arena || 'stadium', b.match?.n, 0.25);
       setIntensity(0.25, 0.3);
       G.cam.snap = true; G.cam.yaw = myTeam() === 1 ? Math.PI : 0; G.cam.el = 0.32; G.countShown = null;
       if (document.activeElement?.closest?.('.screen')) document.activeElement.blur();
       if (!$('locker').hidden) locker.close();
       G.lastCrown = null;
       banner(`${club(0).emblem} ${club(0).name} v ${club(1).name} ${club(1).emblem}`, false, 2.6);
+      if (b.match?.surge) setTimeout(() => { if (G.board?.phase === 'warm') banner(`HYPE SURGE: ${ABILITIES[b.match.surge].name} x${HYPE.surge}!`, true, 2.6); }, 2700);
       sub(`Practice! ${Math.round(FAST ? TIMING.fast.warm : TIMING.normal.warm)} seconds, a ball in each half`, 4);
       G.world.hoops.setTeam(myTeam());
     }
@@ -298,6 +300,18 @@ function onBoard(b) {
   else if (b.phase === 'results' || keep) { show('results'); renderResults(b); }
   else { show(null); renderHudStatic(b); }
 }
+
+/** The lobby's Hype Surge line: on now (and till when), or when the next one starts and for what. */
+function paintSurge() {
+  // (The room's clock, not this browser's: one a few minutes out would announce a surge the match won't have.)
+  const el = $('l-surge'), now = Date.now() + (G.clockOffset || 0), S = surgeAt(now);
+  const hhmm = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  el.hidden = false;
+  el.classList.toggle('on', !!S.ab);
+  el.textContent = S.ab ? `\u26A1 HYPE SURGE NOW: ${ABILITIES[S.ab].name} fills x${HYPE.surge} -- matches started before ${hhmm(S.until)}`
+    : `Next Hype Surge at ${hhmm(S.startsAt)}: ${ABILITIES[S.next].name} x${HYPE.surge} for ${SURGE.mins} minutes`;
+}
+setInterval(() => { if (!$('lobby').hidden) paintSurge(); }, 15000);
 
 let lobbyKey = '';
 function renderLobby(b) {
@@ -346,6 +360,19 @@ function renderLobby(b) {
     jb.disabled = !free || b.phase !== 'lobby';
     jb.textContent = free ? `Join the ${club(t).name}` : `${club(t).name}: full`;
   }
+  // The arena (the host's pick) and the Hype Surge (the same clock rule the server uses).
+  const ar = $('l-arena');
+  ar.innerHTML = '';
+  for (const a of [...(b.arenas || []), { id: 'random', name: 'Random', blurb: 'A different arena each match' }]) {
+    const bt = document.createElement('button');
+    bt.type = 'button'; bt.textContent = a.name; bt.title = a.blurb;
+    bt.className = b.settings.arena === a.id ? 'on' : '';
+    bt.setAttribute('aria-pressed', String(b.settings.arena === a.id));
+    bt.disabled = !host;
+    bt.onclick = () => G.conn?.send('cmd', { c: 'arena', id: a.id });
+    ar.appendChild(bt);
+  }
+  paintSurge();
   const ab = $('l-abil');
   ab.innerHTML = '';
   for (const a of b.abilities || []) {
@@ -691,11 +718,12 @@ function hud(now) {
   ringH.hidden = !me || input.touchShown;
   ringH.style.setProperty('--hype', (me && me.bg > 0 ? me.bg / BIG.secs : hy).toFixed(3));
   ringH.classList.toggle('ready', hy >= 1);
+  ringH.classList.toggle('surge', !!me && me.hm > 1);
   ringH.querySelector('span').textContent = input.padConnected ? 'LT' : 'R';
   ringH.querySelector('small').textContent = me && me.bg > 0 ? `BIG ${Math.ceil(me.bg)}s` : abName;
   if (me && hy >= 1 && !G.hypeSaid) { G.hypeSaid = true; prompt(`HYPE! Press ${input.padConnected ? 'LT' : isTouch() ? 'Hype' : 'R'}: ${ABILITIES[me.ab]?.name}`, true, 2); sfx('call', 0.7); }
   if (hy < 1) G.hypeSaid = false;
-  if (me) input.setContext({ dodge: !me.g && !!me.dj && !me.dd, carrying: !!me.hb, hype: hy, ability: abName || 'Hype' });
+  if (me) input.setContext({ dodge: !me.g && !!me.dj && !me.dd, carrying: !!me.hb, hype: hy, ability: abName || 'Hype', surge: me.hm > 1 });
   // The charge meter: how hard, and where the green is from here.
   const ch = $('h-charge');
   if (me && me.hb) {

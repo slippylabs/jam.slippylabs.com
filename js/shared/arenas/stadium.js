@@ -65,7 +65,7 @@ function arcWall(cx, cz, r, a0, a1, n, h, o = {}) {
 }
 
 /** The pink half. `T` = the colours of the team whose half it is. */
-function half(T, team, rimR) {
+function half(T, team, rimR, hammers) {
   const P = [];
   const gz = -WALL.z / 2;
   // The ground under everything (the walls stand on it), and the grass of this half.
@@ -122,6 +122,17 @@ function half(T, team, rimR) {
   // a bumper puck at its hub.
   P.push(spin(disc(6, 0.2, 0, 2.8, { h: 0.6, color: TEAMS[0].color, color2: TEAMS[1].color, pattern: 'split', tag: 'disc' }), 0.5));
   P.push(post(6, 0.5, 0, 0.7, 0.6, { mat: 'bumper', pow: 9, color: '#3a3550', color2: '#7dfcff', tag: 'puck' }));
+  // Hammer Time (the Jan 30 "Hype Surge" update's variant): a rotating hammer in each half, between the
+  // centre and the hoop. A hub, an arm sweeping at knee height and a striped head at its end: the head and
+  // the outer arm move fast enough to knock you flat (and to bat the ball), the inner arm only pushes. It
+  // turns the same way in both halves, so it throws you toward one hoop on one side of it, away on the other.
+  if (hammers) {
+    const hx = 0, hz = -14, w = 1.1;
+    P.push(post(hx, 1.1, hz, 0.55, 2.2, { color: T.dark, tag: 'hammer-hub' }));
+    P.push(spin(box(hx + 2.1, 0.95, hz, 3.2, 0.35, 0.35, { mat: 'hazard', color: '#ffffff', color2: T.main, pattern: 'stripes', tag: 'hammer' }), w, hx, hz));
+    // (Its bottom at 0.2 m: lower, it cut through the walkway its sweep crosses.)
+    P.push(spin(box(hx + 4.0, 0.85, hz, 1.1, 1.3, 1.3, { mat: 'hazard', color: '#ff4f6d', color2: '#ffffff', pattern: 'stripes', tag: 'hammer' }), w, hx, hz));
+  }
   return P;
 }
 
@@ -132,11 +143,13 @@ function mirror(a) {
   return m;
 }
 /** The stadium. `rimR` is for the oracles' CONTROL variants only (a rim too small to score through). */
-export function stadiumDef({ rimR = RIM.r } = {}) {
-  const pink = half(tint[0], 0, rimR);
-  const blue = half(tint[1], 1, rimR).map(mirror);
+export function stadiumDef({ rimR = RIM.r, hammers = false } = {}) {
+  const pink = half(tint[0], 0, rimR, hammers);
+  const blue = half(tint[1], 1, rimR, hammers).map(mirror);
   return {
-    id: 'stadium', name: 'Jam Stadium', blurb: 'Crown Jam\'s arena: hoops at both ends, pads and walkways between',
+    id: hammers ? 'hammers' : 'stadium',
+    name: hammers ? 'Hammer Time' : 'Jam Stadium',
+    blurb: hammers ? 'The stadium with a rotating hammer in each half: it launches you toward the hoop, or away' : 'Crown Jam\'s arena: hoops at both ends, pads and walkways between',
     pieces: [...pink, ...blue],
     bounds: WALL,
     pitch: PITCH,

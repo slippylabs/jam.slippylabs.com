@@ -9,7 +9,12 @@
 <meta property="og:url" content="https://jam.slippylabs.com/">
 <meta property="og:title" content="Bean Jam">
 <meta property="og:description" content="Three-on-three bean basketball: grab, tackle, double-jump and dunk. Four points up wins.">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="https://jam.slippylabs.com/og-image.png?h=9d0f0ba9d8">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Jelly beans in club kits playing basketball in a bright stadium">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://jam.slippylabs.com/og-image.png?h=9d0f0ba9d8">
 <meta name="twitter:title" content="Bean Jam">
 <meta name="twitter:description" content="Three-on-three bean basketball. Four points up wins.">
 <meta name="theme-color" content="#ff7eb6">
@@ -51,6 +56,8 @@
         <li><b>Tackle</b> F / B &mdash; knocks the ball loose from whoever holds it. Once every 1.5 seconds.</li>
         <li><b>Hype</b> fills as you play (faster for tackles, passes, steals and dunks). Full, press R / LT for the ability you picked in the lobby: <b>Big Bean</b> (huge for 10 s, flattens anyone you touch, still carries and dunks), <b>Bounce Pad</b> (a drum anyone can launch off) or <b>Confetti Crash</b> (a homing rocket that knocks the ball loose).</li>
         <li>Win a match (with the other team on the pitch &mdash; bots count) and every bean on your team earns a <b>crown</b>; spend crowns in the <b>Locker</b> on hats, faces and trails. Your club&rsquo;s kit is your outfit in a match.</li>
+        <li><b>Hype Surge</b> the first ten minutes of every hour (UTC), one ability&rsquo;s Hype fills five times as fast &mdash; the lobby says which, and when.</li>
+        <li><b>Arenas</b> the Jam Stadium, or Hammer Time: a rotating hammer in each half that launches you toward the hoop &mdash; or away.</li>
         <li><b>Emotes</b> 1&ndash;4 or the d-pad: Basketball, Cheer, Self High Five, Warm Up</li>
         <li><b>Ball Cam</b> V / R3 &mdash; the camera follows the ball &nbsp; <b>Sound</b> M</li>
       </ul>
@@ -74,7 +81,9 @@
       <div class="team t1"><h3>Blue</h3><ol id="l-team1" class="seats" aria-label="Blue team"></ol><button id="l-join1" class="btn small" type="button">Join Blue</button></div>
     </div>
     <div class="settings">
+      <p id="l-surge" class="surge" hidden></p>
       <div class="abil"><b>Your Hype ability</b><div id="l-abil" class="seg" role="radiogroup" aria-label="Hype ability"></div></div>
+      <div class="set"><span>Arena</span><div id="l-arena" class="seg" role="radiogroup" aria-label="Arena"></div></div>
       <div class="set"><span>Bots</span><div id="l-bots" class="seg" role="radiogroup" aria-label="Bots">
         <button type="button" data-bots="1">Fill empty seats</button><button type="button" data-bots="0">Off</button>
       </div></div>

@@ -13,7 +13,7 @@ self.onmessage = (e) => {
   const { ev, d } = e.data || {};
   if (ev === 'hello') {
     if (host) return;
-    const room = createRoom({ code: 'SOLO', seed: (Math.random() * 2 ** 31) >>> 0, fast: !!d.fast });
+    const room = createRoom({ code: 'SOLO', seed: (Math.random() * 2 ** 31) >>> 0, fast: !!d.fast, clock: () => Date.now() });
     host = createHost({ room, send: (cid, ev2, d2) => self.postMessage({ ev: ev2, d: d2 }) });
     host.hello('me', { name: d.name });
     start();

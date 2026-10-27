@@ -175,7 +175,7 @@ const newCode = () => { for (;;) { let c = ''; for (let i = 0; i < 4; i++) c += 
 
 function openRoom({ solo = false } = {}) {
   const code = newCode();
-  const room = createRoom({ code, seed: crypto.randomInt(2 ** 31), fast: FAST, solo, test: TEST_AUTH });
+  const room = createRoom({ code, seed: crypto.randomInt(2 ** 31), fast: FAST, solo, test: TEST_AUTH, clock: () => Date.now() });
   const g = { room, host: null, idleSince: Date.now(), lobbySince: Date.now(), sockets: new Set(), dead: false, ip: null,
     uid: crypto.randomBytes(6).toString('hex'), users: new Map() /* pid -> { user, account } */ };
   g.host = createHost({ room, version: VERSION, send: (cid, ev, d) => io.to(cid).emit(ev, d), onEvent: (e) => { if (e.ev === 'matchOver') payout(g, e); } });

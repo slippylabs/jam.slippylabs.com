@@ -9,7 +9,7 @@
 // with its dive traded for a double jump, an air dodge and a tackle.
 
 /** Sent in hello. A browser on another protocol reloads once (ES-module imports carry no ?v=). */
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;
 
 export const SEATS = 6;
 export const TEAM_SIZE = 3;
@@ -118,7 +118,22 @@ export const PASS = { tMin: 0.45, tMax: 1.1, tPerM: 1 / 22, lead: 4, cone: 1.2 }
  * Beans and every match ended on the mercy rule inside two minutes; at 200 a bot still fired ~7 a match (the
  * bonuses pay ~1000 a match). 450 gives a player two or three.
  */
-export const HYPE = { max: 450, rate: 1, tackle: 30, pass: 30, steal: 45, dunk: 100, goal: 50, assist: 30 };
+export const HYPE = { max: 450, rate: 1, tackle: 30, pass: 30, steal: 45, dunk: 100, goal: 50, assist: 30, surge: 5 };
+
+/**
+ * The Hype Surge (v1.3; Crown Jam's Jan 30 update): an hourly event in which one ability's Hype fills five
+ * times as fast. Here: the first SURGE.mins minutes of every hour (UTC), the three abilities taking turns
+ * hour by hour. Pure, so the server, the solo Worker and the lobby all read the same clock the same way.
+ * A match keeps the surge it started with.
+ */
+export const SURGE = { mins: 10 };
+export function surgeAt(ms) {
+  const hour = Math.floor(ms / 3600e3), into = ms - hour * 3600e3;
+  const ab = (hour % 3) + 1;
+  const active = into < SURGE.mins * 60e3;
+  const next = active ? ab : ((hour + 1) % 3) + 1;
+  return { ab: active ? ab : 0, next, until: active ? hour * 3600e3 + SURGE.mins * 60e3 : 0, startsAt: active ? 0 : (hour + 1) * 3600e3 };
+}
 export const ABILITY = { BIG: 1, PAD: 2, ROCKET: 3 };
 export const ABILITIES = [
   null,

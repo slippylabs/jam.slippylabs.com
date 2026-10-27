@@ -215,8 +215,9 @@ export function createInput(root, canvas) {
     onPress(fn) { listeners.push(fn); return () => listeners.splice(listeners.indexOf(fn), 1); },
     setTouch(on) { ui.hidden = !on; },
     /** The touch buttons that only make sense now: Dodge in the air after a double jump. */
-    setContext({ dodge = false, carrying = false, hype = 0, ability = '' } = {}) {
+    setContext({ dodge = false, carrying = false, hype = 0, ability = '', surge = false } = {}) {
       ui.classList.toggle('can-dodge', dodge);
+      ui.classList.toggle('surging', surge);
       ui.classList.toggle('hype-ready', hype >= 1);
       ui.style.setProperty('--hype', String(Math.max(0, Math.min(1, hype))));
       const hb = ui.querySelector('.tb-hype');

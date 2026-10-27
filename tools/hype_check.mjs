@@ -13,7 +13,8 @@
 
 import { check, control, done, testRoom, BTN, A } from './lib.mjs';
 import { simMatch } from './sim.mjs';
-import { HYPE, BIG, PADS, ABILITY, ST } from '../js/shared/rules.js';
+import { HYPE, BIG, PADS, ABILITY, ST, surgeAt, SURGE } from '../js/shared/rules.js';
+import { createRoom } from '../js/shared/room.js';
 import { BST } from '../js/shared/ball.js';
 import { stepBean, cleanInput, unpack, pack, maskInput } from '../js/shared/physics.js';
 import { padPrim } from '../js/shared/hype.js';
@@ -181,6 +182,33 @@ check(bigDunk() === 'dunk', 'Big Bean keeps the ball and dunks with a single jum
   Object.assign(M2.beans[4], { x: 0, z: 0, bg: 5 }); Object.assign(M2.beans[3], { x: 6, z: 2 });
   r2.command(0, { c: 'testHype' }); r2.input(0, { b: BTN.ABILITY }, ++seq); r2.step();
   check(M2.rockets[0]?.tgt === 3, 'a rocket passes over a Big Bean for an opponent it can hurt', M2.rockets[0]?.tgt);
+}
+
+// ---- the Hype Surge (v1.3): the first SURGE.mins minutes of each hour, the abilities taking turns
+{
+  const h = 3600e3;
+  const sched = [0, 1, 2, 3].map((k) => surgeAt(k * h + 60e3).ab);
+  check(sched.join() === '1,2,3,1', 'the surge goes round the three abilities, an hour each', sched.join());
+  check(surgeAt(5 * h + (SURGE.mins - 0.01) * 60e3).ab > 0 && surgeAt(5 * h + (SURGE.mins + 0.01) * 60e3).ab === 0, `it lasts the first ${SURGE.mins} minutes of the hour`);
+  // A match started in a surge: the surging ability's beans fill x5 (by themselves and from bonuses), the rest x1.
+  const at = 7 * h + 60e3, surging = surgeAt(at).ab;
+  const room = createRoom({ seed: 3, fast: true, test: true, clock: () => at });
+  room.join('me', 'Me'); room.command(0, { c: 'ability', a: surging }); room.command(0, { c: 'start' });
+  const M = room.r.match;
+  check(M.surge === surging && M.beans[0].hm === HYPE.surge && M.beans.every((b) => b.hm === (b.ab === surging ? HYPE.surge : 1)), `the surge (${surging}) is set at the start: x${HYPE.surge} for its beans only`);
+  room.command(0, { c: 'skip' });
+  for (let k = 0; k < 10; k++) room.step();
+  const me = M.beans[0], other = M.beans.find((b) => b.hm === 1);
+  M.entrants.forEach((e, s) => { if (s) e.kind = 'human'; });
+  me.hy = 0; other.hy = 0;
+  const t0 = [me.bt, other.bt];
+  for (let k = 0; k < 90; k++) room.step();
+  // (Per second of each bean's own clock: a human bean with no inputs steps in catch-up bursts.)
+  const rate = [me.hy / (me.bt - t0[0]), other.hy / (other.bt - t0[1])];
+  check(Math.abs(rate[0] - HYPE.surge * HYPE.rate) < 0.05 && Math.abs(rate[1] - HYPE.rate) < 0.05, 'and fills five times as fast by itself (per second of play)', rate.map((x) => x.toFixed(2)).join(' vs '));
+  const quiet = createRoom({ seed: 3, fast: true, clock: () => at + 30 * 60e3 });
+  quiet.join('me', 'Me'); quiet.command(0, { c: 'start' });
+  control(quiet.r.match.beans.every((b) => b.hm === 1), 'half past the hour: no surge');
 }
 
 // ---- bots

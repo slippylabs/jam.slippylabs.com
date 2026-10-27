@@ -144,6 +144,10 @@ body[data-touch="1"] .hype-ring { display: none; }
 .touch .tb-e:nth-child(3) { bottom: max(190px, calc(env(safe-area-inset-bottom) + 172px)); left: max(100px, calc(env(safe-area-inset-left) + 82px)); }
 .touch .tb-e:nth-child(4) { bottom: max(310px, calc(env(safe-area-inset-bottom) + 292px)); left: max(150px, calc(env(safe-area-inset-left) + 132px)); }
 .abil { display: grid; gap: 6px; }
+.surge { margin: 0; font-weight: 900; border-radius: 14px; padding: 8px 12px; border: 2px solid var(--ink); background: linear-gradient(90deg, #ffe1ee, #fff3c4, #dff2ff, #e6dbff); }
+.surge.on { animation: hype-spin 1.2s ease-in-out infinite; }
+.touch.surging .tb-hype::after { content: 'x5'; position: absolute; top: -8px; right: -8px; background: var(--lemon); border: 2px solid var(--ink); border-radius: 999px; font-size: 11px; font-weight: 900; padding: 0 5px; }
+.hype-ring.surge::after { content: 'x5'; position: absolute; top: -10px; right: -10px; background: var(--lemon); border: 2px solid var(--ink); border-radius: 999px; font-size: 11px; font-weight: 900; padding: 0 5px; }
 .abil .seg button { display: grid; text-align: left; gap: 2px; }
 .abil .seg button small { font-weight: 700; font-size: 12px; color: var(--ink-soft); max-width: 220px; }
 

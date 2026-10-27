@@ -41,6 +41,23 @@ function rankOf(seat, b, mates, beans, pt) {
   for (const m of mates) { const dm = dist2(m, pt); if (dm < d || (dm === d && beans.indexOf(m) < seat)) n++; }
   return n;
 }
+/**
+ * Hammer Time: steer round a hammer's sweep (they ran straight through it -- ~23 knockdowns a minute of
+ * play), unless what they are after is in there; then they go in and take their chances.
+ */
+const SWEEP = 5.8;
+function skirt(b, C, x, z, tx, tz) {
+  const hubs = C.hubs || (C.hubs = C.prims.filter((p) => p.tag === 'hammer-hub').map((p) => ({ x: p.rest.x, z: p.rest.z })));
+  for (const h of hubs) {
+    const d = hypot(b.x - h.x, b.z - h.z);
+    if (d >= SWEEP || d < 1e-3 || hypot(tx - h.x, tz - h.z) < SWEEP - 2) continue;
+    const w = 2.6 * (SWEEP - d) / SWEEP;
+    x += ((b.x - h.x) / d) * w; z += ((b.z - h.z) / d) * w;
+    const m = hypot(x, z);
+    if (m > 1) { x /= m; z /= m; }
+  }
+  return [x, z];
+}
 const gauss = (rnd) => { let s = 0; for (let i = 0; i < 4; i++) s += rnd(); return (s - 2) / 0.577; };
 const dist2 = (a, b) => hypot(a.x - b.x, a.z - b.z);
 
@@ -193,6 +210,7 @@ export function botInput(b, C, mem, rnd, view) {
     }
     tx = max(-C.bounds.x + 0.7, min(C.bounds.x - 0.7, tx)); tz = max(-C.bounds.z + 0.7, min(C.bounds.z - 0.7, tz));
     [x, z] = walk(b, tx, tz);
+    mem.gx = tx; mem.gz = tz;
     // Grab: a ball that is not ours, within reach -- jump for it if it is high.
     if (BOT_TUNING.grab && !ourBall && B.st !== BST.HELD && !(B.lk === seat && B.lkT > 0)) {
       const g = grabPoint(b);
@@ -218,6 +236,9 @@ export function botInput(b, C, mem, rnd, view) {
         : theirs && theirs.bg <= 0 && dist2(theirs, b) < 22 && off < 1.0;
     if (use && rnd() < 0.5) { press(BTN.ABILITY); mem.abT = 1; }
   }
+  // Round a hammer (Hammer Time), toward wherever this bot is heading.
+  if (b.hb) { mem.gx = H.x; mem.gz = H.z; }
+  [x, z] = skirt(b, C, x, z, mem.gx ?? x, mem.gz ?? z);
   // Stuck against something: hop.
   const want = hypot(x, z), sp = hypot(b.vx, b.vz);
   if (want > 0.5 && sp < 1.2 && b.g) mem.stuckT += DT; else mem.stuckT = 0;

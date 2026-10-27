@@ -34,6 +34,7 @@ export const FIELDS = [
   'gw', 'pc',               // grab reach left, "pass to me" cooldown
   'hy', 'ab', 'bg', 'xh', 'au',   // Hype (0..HYPE.max), the ability picked, Big Bean seconds left, ability button held,
                                   // ability fired this tick (its id: the room spawns a pad or a rocket from it)
+  'hm',                           // Hype multiplier: HYPE.surge for the surging ability (v1.3), else 1
 ];
 const q4 = (v) => Math.round(v * 1e4) / 1e4;
 
@@ -198,7 +199,7 @@ export function stepBean(b, i, C, dt = DT) {
   b.au = 0;
   // Hype fills by itself (not while you are big), and full, the button fires your ability.
   b.bg = max(0, b.bg - dt);
-  if (b.bg <= 0) b.hy = min(HYPE.max, b.hy + HYPE.rate * dt);
+  if (b.bg <= 0) b.hy = min(HYPE.max, b.hy + HYPE.rate * (b.hm || 1) * dt);
   if (xPress && b.hy >= HYPE.max && b.ab && b.st === ST.RUN) {
     b.hy = 0; b.au = b.ab; b.ev |= EV.HYPE;
     if (b.ab === ABILITY.BIG) b.bg = BIG.secs;
