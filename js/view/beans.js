@@ -47,8 +47,9 @@ export function makeBean(color, name, { me = false, look = null, team = -1 } = {
   squash.add(face);
   const worn = dress({ squash, face, eyes, bodyMat: mat }, look);
   // A team band round the middle: white on Pink, white on Blue -- the body colour is the team's shade.
+  let band = null;
   if (team >= 0) {
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.05, 6, 24), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 }));
+    band = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.05, 6, 24), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 }));
     band.rotation.x = Math.PI / 2; band.position.y = -0.2;
     squash.add(band);
   }
@@ -169,7 +170,7 @@ export function makeBean(color, name, { me = false, look = null, team = -1 } = {
     root, update, onTrail: null,
     call() { callT = 1.2; },
     setTag(on) { tag.visible = on; },
-    dispose() { mat.map?.dispose(); mat.dispose(); dark.dispose(); worn.dispose(); tag.material.map.dispose(); tag.material.dispose(); },
+    dispose() { if (band) { band.geometry.dispose(); band.material.dispose(); } mat.map?.dispose(); mat.dispose(); dark.dispose(); worn.dispose(); tag.material.map.dispose(); tag.material.dispose(); },
   };
   return api;
 }

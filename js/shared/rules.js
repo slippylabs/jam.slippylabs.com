@@ -86,7 +86,8 @@ export const BALL = {
   lockVictim: 0.80,       // a tackled carrier cannot grab the ball back for this long
   catchR: 1.4,            // a pass is caught automatically by its receiver this close
   popUp: 6.5, popFwd: 3.5,
-  rewind: 0.30,           // a grab is judged against where the ball was this long ago at most (lag)
+  rewind: 0.45,           // a grab is judged against where the ball was this long ago at most (lag), and a
+                          // throw from further behind than this starts this far back (its flight is never skipped)
   hist: 24,               // ticks of ball history kept for that
 };
 

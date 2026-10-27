@@ -38,7 +38,7 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
   // Per ball: the forward-simulated copy we draw, the record it came from, and a fading offset.
   const view = [];
   let local = null;             // my own throw, flying here before the room has it: { k, B, P (prev), seq, tid }
-  let lastBeans = [];
+  let lastBeans = [], lastRt = 0;
 
   function reset(m) {
     n = m.n; snaps.length = 0; pending.length = 0; pred = prev = null; clk = null; acc = 0; err.x = err.y = err.z = 0;
@@ -120,7 +120,11 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
     if (k < 0) return;
     const B = { ...view[k].S };
     if (pred.tq === 1) launchShot(B, pred, seat, C);
-    else launchPass(B, pred, seat, lastBeans, C);
+    else {
+      // The room passes to where the receivers are NOW; we see them INTERP (+ the trip) late: carry them on.
+      const ahead = Math.max(0, pred.bt - lastRt);
+      launchPass(B, pred, seat, lastBeans.map((x) => (x ? { ...x, x: x.x + x.vx * ahead, z: x.z + x.vz * ahead } : x)), C);
+    }
     local = { k, B, P: { ...B }, seq, tid: B.tid };
     view[k].off.x = view[k].off.y = view[k].off.z = 0;
   }
@@ -188,7 +192,7 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
       beans[seat] = me;
       tObs = P0.bt + (pred.bt - P0.bt) * al;
     }
-    lastBeans = beans;
+    lastBeans = beans; lastRt = rt;
 
     // The balls, at my clock.
     const balls = view.map((v, k2) => {

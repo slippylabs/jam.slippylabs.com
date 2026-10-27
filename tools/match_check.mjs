@@ -98,7 +98,30 @@ const stepUntil = (room, pred, max = 3000) => { for (let k = 0; k < max && !pred
   for (let k = 0; k < 120; k++) { room.step(); evs.push(...room.drainEvents()); }
   const g = evs.find((e) => e.ev === 'goal');
   check(evs.some((e) => e.ev === 'buzzer') && g && g.buzzer, 'a shot in the air at 0:00 still counts (buzzer beater)');
-  check(M.ot === 1 || room.r.results?.ot !== undefined, 'and the match carries on from there (1-1: overtime)', `ot ${M.ot}`);
+  check(M.ot === 1, 'and a tying buzzer-beater sends it to overtime', `ot ${M.ot}`);
+  // ...from a kickoff: the ball was in the net (a review found overtime then never ended: the ball stayed dead).
+  stepUntil(room, () => room.phase === 'play' && M.balls[0].st !== BST.DEAD, 400);
+  check(room.phase === 'play' && M.balls[0].st !== BST.DEAD, 'overtime starts from a kickoff, with a live ball');
+  basket(room, 0);
+  stepUntil(room, () => room.phase === 'results', 400);
+  check(room.r.results?.ot && room.r.results.winner === 0, 'and the next basket ends it');
+}
+// ---- a seat a bot is playing (joined mid-match) spectates: no own-bean record to predict
+{
+  const room = live(); stepUntil(room, () => room.phase === 'play');
+  const k = room.join('late', 'Late');
+  check(typeof k === 'number' && room.r.match.entrants[k].kind === 'bot' && room.snap(k).me === null, 'joining mid-match: a bot plays your seat and you spectate (no "me" in your snapshot)');
+}
+// ---- a stalled browser's charge stays held (it used to be let go, aimed due north)
+{
+  const room = testRoom(2, { bots: false }); room.command(0, { c: 'start' }); const M = room.r.match;
+  stepUntil(room, () => room.phase === 'kick');
+  room.command(0, { c: 'testGive' }); room.step();               // (no bots: nobody to tackle me meanwhile)
+  const me = M.beans[0];
+  let seq = 5000;
+  for (let k = 0; k < 6; k++) { room.input(0, { b: BTN.ACT, a: 1.0 }, ++seq); room.step(); }
+  for (let k = 0; k < 40; k++) room.step();                    // the browser goes quiet for 1.3 s
+  check(me.hb === 1 && me.ca === 1 && M.balls[0].st === BST.HELD, 'a stalled browser keeps holding its charge (no shot thrown north)', `hb ${me.hb} ca ${me.ca} ball ${M.balls[0].st} ph ${room.phase}`);
 }
 
 // ---- seeded bot matches

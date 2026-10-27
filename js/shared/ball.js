@@ -22,7 +22,7 @@ const { hypot, max, min, atan, atan2, sin, cos, sqrt, tan, abs } = Math;
 
 export const BST = { LOOSE: 0, HELD: 1, SHOT: 2, PASS: 3, DEAD: 4 };
 /** sh flags: what kind of throw it was. */
-export const SH = { PERFECT: 1, TAP: 2, OVER: 4, PASS: 8 };
+export const SH = { PERFECT: 1, TAP: 2, OVER: 4, PASS: 8, SHOT: 16 };
 
 /** Switches the oracles flip to prove they would notice (tools/ball_check.mjs CONTROLs). Never changed in play. */
 export const BALL_RULES = { downOnly: true, rescue: true };
@@ -56,7 +56,7 @@ export function grabPoint(b) { return [b.x + 0.35 * sin(b.f), b.y + (b.g ? 0.9 :
 /** The ball in carrier b's hands. */
 export function holdBall(B, b, seat, t) {
   const h = handPoint(b);
-  Object.assign(B, { st: BST.HELD, x: h[0], y: h[1], z: h[2], vx: b.vx, vy: b.vy, vz: b.vz, bt: t, own: seat, last: seat, lt: b.tm, rcv: -1, lk: -1, lkT: 0, sh: 0, g: 0 });
+  Object.assign(B, { st: BST.HELD, x: h[0], y: h[1], z: h[2], vx: b.vx, vy: b.vy, vz: b.vz, bt: t, own: seat, last: seat, lt: b.tm, rcv: -1, lk: -1, lkT: 0, sh: 0, sx: 0, sz: 0, g: 0 });
   return quantizeBall(B);
 }
 
@@ -124,7 +124,7 @@ export function stepBall(B, C, dt = DT) {
   B.bt += dt;
   // The walls and roof hold it; if anything ever let it out, it comes back to the centre spot.
   const W = C.bounds;
-  if (BALL_RULES.rescue && (abs(B.x) > W.x + 1 || abs(B.z) > W.z + 1 || B.y > W.y + 1 || B.y < C.floor)) placeBall(B, 0, 4, 0, B.bt);
+  if (BALL_RULES.rescue && (abs(B.x) > W.x + 1 || abs(B.z) > W.z + 1 || B.y > W.y + 1 || B.y < C.floor)) { placeBall(B, 0, 4, 0, B.bt); B.tid++; }
   quantizeBall(B);
   return out;
 }
@@ -181,7 +181,7 @@ export function launchShot(B, b, seat, C) {
   const I = idealShot(C, b.tm, h[0], h[1], h[2]);
   const snapped = abs(wrap(b.ay - I.yaw)) <= SHOT.cone && Number.isFinite(I.v);
   const { v: vc, over } = chargeSpeed(b.ch);
-  let v = vc, theta = SHOT.thetaFree, yaw = b.ay, sh = over ? SH.OVER : 0;
+  let v = vc, theta = SHOT.thetaFree, yaw = b.ay, sh = SH.SHOT | (over ? SH.OVER : 0);
   if (snapped) {
     yaw = I.yaw; theta = I.theta;
     if (b.ch <= SHOT.tap && I.d <= SHOT.tapRange) {

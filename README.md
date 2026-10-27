@@ -68,9 +68,10 @@ drifted from Tumble's.
   - `arenas/stadium.js` is the stadium.
 - **Netcode.** Your bean is predicted with Tumble's "bean clock". The **ball belongs to the server**:
   it judges every grab, tackle, catch, dunk and goal. Grabs are judged against where the ball was at
-  your own clock, so you take the ball you saw. Your throws are launched in your browser the moment you
-  let go, using the same code the server runs, so they fly at once and land exactly where the server
-  has them.
+  your own clock (up to 0.45 s back), so you take the ball you saw. Your shots are launched in your
+  browser the moment you let go, using the same code the server runs, so they fly at once and land
+  exactly where the server has them. Passes are predicted too, but only approximately, because the
+  server leads the receiver from where they really are. Any gap fades out.
 - **Solo** is a private room on the server, with five bots. If the server can't be reached, the same
   engine runs in a Web Worker (`?offline=1` forces it).
 

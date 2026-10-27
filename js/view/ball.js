@@ -4,7 +4,7 @@
 //
 //   const v = makeBallView(scene);  v.update({ x, y, z, st, sh, vx, vz }, dt, groundY)
 
-import { THREE, PERF_LITE } from './stage.js';
+import { THREE, PERF_LITE, disposeTree } from './stage.js';
 
 export function makeBallView(scene) {
   const root = new THREE.Group();
@@ -71,6 +71,6 @@ export function makeBallView(scene) {
         if (p.t >= 0.5) { scene.remove(p.m); p.m.material.dispose(); trail.splice(i, 1); }
       }
     },
-    dispose() { scene.remove(root); scene.remove(blob); for (const p of trail) { scene.remove(p.m); p.m.material.dispose(); } },
+    dispose() { scene.remove(root); scene.remove(blob); disposeTree(root); disposeTree(blob); trailGeo.dispose(); for (const p of trail) { scene.remove(p.m); p.m.material.dispose(); } },
   };
 }

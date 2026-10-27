@@ -83,7 +83,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     if (!seat || seat.kind !== 'human') return;
     Object.assign(seat, { kind: 'empty', pid: null, name: '', connected: false, look: EMPTY_LOOK });
     const e = r.match?.entrants[s];
-    if (e && e.kind === 'human') { e.kind = 'bot'; r.match.mem[s] = newBotMem(brnd); r.match.q[s] = []; }
+    if (e && e.kind === 'human') { e.kind = 'bot'; r.match.mem[s] = newBotMem(brnd); r.match.q[s] = []; if (r.match.beans[s]) r.match.beans[s].bt = r.t; }
     if (r.host === s) newHost();
     bump();
   }
@@ -127,7 +127,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     r.matchN++;
     r.match = {
       n: r.matchN, arena: C.id, C, entrants, beans, mem,
-      q: new Array(SEATS).fill(null).map(() => []), ack: new Array(SEATS).fill(0), lastSeq: new Array(SEATS).fill(0),
+      q: new Array(SEATS).fill(null).map(() => []), ack: new Array(SEATS).fill(0), lastSeq: new Array(SEATS).fill(0), lastIn: new Array(SEATS).fill(null),
       balls: [], hist: [], score: [0, 0], clock: MATCH.clock, ot: 0, goAt: 0, lastMinute: false,
       lastPass: null, last: null, respawn: [], mercy: false, buzzerBeat: false,
       stats: entrants.map(() => ({ goals: 0, dunks: 0, assists: 0, steals: 0, passes: 0, shots: 0 })),
@@ -186,7 +186,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     if (scorer >= 0) stat(scorer, 'goals');
     if (kind === 'dunk') stat(scorer, 'dunks');
     if (assist >= 0) stat(assist, 'assists');
-    const dist = by >= 0 && kind !== 'dunk' ? +Math.hypot(B.sx - H.x, B.sz - H.z).toFixed(1) : 0;
+    const dist = by >= 0 && kind !== 'dunk' && (B.sh & SH.SHOT) ? +Math.hypot(B.sx - H.x, B.sz - H.z).toFixed(1) : 0;
     const buzzer = r.phase === 'buzzer';
     if (buzzer) M.buzzerBeat = true;
     r.events.push({ ev: 'goal', team, scorer, by, assist, kind, perfect: !!(B.sh & SH.PERFECT) || kind === 'dunk', dist, score: M.score.slice(), buzzer, ot: !!M.ot });
@@ -208,6 +208,9 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
         if (B.rcv >= 0) r.events.push({ ev: 'pass', from: s, to: B.rcv });
       }
       const k = M.balls.indexOf(B);
+      // A throw from far behind (lag past what a grab may be rewound) starts no earlier than that: its
+      // flight is never skipped where nobody could reach it.
+      if (B.bt < r.t - BALL.rewind) B.bt = r.t - BALL.rewind;
       while (B.bt < r.t - 1e-6 && r.phase !== 'goal') advanceBall(k);
     } else if (hb0 && !b.hb && B) {
       // Dropped it (a hard landing, a bumper, a fall): it squirts loose.
@@ -261,6 +264,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     const was = X.st, from = X.last, fromTeam = X.lt;
     holdBall(X, b, s, r.t);
     X.tid++;
+    if (M.lastPass && M.lastPass.to !== s) M.lastPass = null;       // a pass only assists if it was caught
     b.hb = 1; b.gw = 0; b.ca = 0; b.ch = 0; b.ev |= EV.CATCH;
     if ((was === BST.PASS || was === BST.SHOT) && fromTeam >= 0 && fromTeam !== b.tm) { stat(s, 'steals'); r.events.push({ ev: 'intercept', seat: s, from, block: was === BST.SHOT }); }
     else if (was === BST.PASS && from !== s) r.events.push({ ev: 'catch', seat: s, from });
@@ -295,14 +299,16 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       }
       const q = M.q[s];
       let n = 0;
-      while (q.length && b.bt < r.t + LEAD && n < 4) { const it = q.shift(); stepOne(s, b, it.i); M.ack[s] = it.seq; n++; }
-      while (b.bt < r.t - MAXLAG) stepOne(s, b, NO_INPUT);
+      while (q.length && b.bt < r.t + LEAD && n < 4) { const it = q.shift(); stepOne(s, b, it.i); M.lastIn[s] = it.i; M.ack[s] = it.seq; n++; }
+      // A stalled browser: its bean carries on with the last input it sent (a charge held stays held, aimed
+      // where it was -- NO_INPUT let go of it, a shot thrown due north).
+      while (b.bt < r.t - MAXLAG) stepOne(s, b, M.lastIn[s] || NO_INPUT);
     }
     // Grabs: each ball to the nearest hand that reached for it this tick (lower seat on a dead heat).
     M.claims.forEach((c, k) => {
       if (!c) return;
       const b = M.beans[c.s], X = M.balls[k];
-      if (b && !b.hb && X.st !== BST.HELD && X.st !== BST.DEAD) take(c.s, b, k);
+      if (b && !b.hb && b.st === ST.RUN && X.st !== BST.HELD && X.st !== BST.DEAD) take(c.s, b, k);   // (not one tackled since)
     });
     separate(M.beans.filter(Boolean));
     // Held balls ride their carriers; the rest fly on their own clocks up to now.
@@ -343,7 +349,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     }
     // Warm-up balls that went in come back to their half.
     for (const q of M.respawn.slice()) {
-      if (r.t >= q.at) { placeBall(M.balls[q.k], 0, 3, q.z, r.t); M.respawn.splice(M.respawn.indexOf(q), 1); }
+      if (r.t >= q.at) { placeBall(M.balls[q.k], 0, 3, q.z, r.t); M.balls[q.k].tid++; M.respawn.splice(M.respawn.indexOf(q), 1); }
     }
   }
 
@@ -352,7 +358,8 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     if (M.score[0] !== M.score[1]) return finishMatch();
     M.ot = 1; M.clock = 0;
     r.events.push({ ev: 'overtime' });
-    setPhase('play');
+    // After a basket (a tying buzzer-beater) the ball is in the net: overtime starts from a kickoff.
+    if (M.balls.some((B) => B.st === BST.DEAD)) kickoff(); else setPhase('play');
   }
 
   function finishMatch() {
@@ -512,7 +519,8 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     if (!M) return null;
     const b = M.beans.map((x) => (x ? LITE.map((k) => x[k]) : null));
     return {
-      n: M.n, t: +r.t.toFixed(4), ph: r.phase, b, me: seat >= 0 && M.beans[seat] ? pack(M.beans[seat]) : null, ack: seat >= 0 ? M.ack[seat] : 0,
+      // Your own bean in full only if it IS yours: a seat a bot is playing (you joined mid-match) is spectating.
+      n: M.n, t: +r.t.toFixed(4), ph: r.phase, b, me: seat >= 0 && M.beans[seat] && M.entrants[seat]?.kind === 'human' ? pack(M.beans[seat]) : null, ack: seat >= 0 ? M.ack[seat] : 0,
       balls: M.balls.map(packBall), sc: M.score.slice(), clk: +M.clock.toFixed(2), ot: M.ot, goAt: M.goAt,
     };
   }

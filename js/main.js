@@ -102,7 +102,7 @@ function connect(kind, code = '') {
   G.conn = null;
   const n = ++connectN;
   store.set('jam.name', myName());
-  G.seat = -1; G.board = null; G.mc = null;
+  G.seat = -1; G.board = null; G.mc = null; G.lastPhase = '';
   titleMsg('Connecting...');
   const on = (ev, d) => { if (n === connectN) handle(ev, d); };
   const offline = () => {
@@ -124,7 +124,7 @@ function connect(kind, code = '') {
 }
 function leave(msg = '') {
   connectN++;
-  G.conn?.close(); G.conn = null; G.board = null; G.mc = null; G.seat = -1; G.skipRes = G.resSeen = null;
+  G.conn?.close(); G.conn = null; G.board = null; G.mc = null; G.seat = -1; G.skipRes = G.resSeen = null; G.lastPhase = '';
   setMenu(false);
   setBeans(null);
   for (const v of G.ballViews) v?.dispose();
@@ -311,7 +311,7 @@ function renderResults(b) {
 }
 
 function renderHudStatic(b) {
-  const spec = !b.match?.entrants[G.seat];
+  const spec = b.match?.entrants[G.seat]?.kind !== 'human';      // (a bot plays a seat you joined mid-match)
   $('h-spec').hidden = !spec;
   $('m-end').hidden = b.host !== G.seat;
   $('m-skip').hidden = b.host !== G.seat || b.phase !== 'warm';
@@ -330,7 +330,7 @@ function onEvent(e) {
       const who = e.scorer >= 0 ? (e.scorer === G.seat ? 'You' : nameOf(e.scorer)) : '';
       const what = e.kind === 'dunk' ? 'SLAM DUNK!' : e.kind === 'own' ? 'OWN GOAL!' : e.kind === 'tap' ? 'TAP IN!' : e.dist >= 14 ? 'FROM DOWNTOWN!' : 'SCORE!';
       banner(e.buzzer ? 'BUZZER BEATER!' : what, mine, 2.4);
-      sub(`${who ? `${who} ${e.kind === 'own' ? '' : 'scored'}` : 'Own goal'}${e.perfect && e.kind !== 'dunk' ? ' -- perfect release' : ''}${e.assist >= 0 ? `, assist ${e.assist === G.seat ? 'you' : nameOf(e.assist)}` : ''}  ${e.score[0]}-${e.score[1]}`, 3);
+      sub(`${e.kind === 'own' ? 'Own goal' : who ? `${who} scored` : 'Basket'}${e.perfect && e.kind !== 'dunk' ? ' -- perfect release' : ''}${e.assist >= 0 ? `, assist ${e.assist === G.seat ? 'you' : nameOf(e.assist)}` : ''}  ${e.score[0]}-${e.score[1]}`, 3);
       sfx(e.kind === 'dunk' ? 'dunk' : 'swish');
       setTimeout(() => sfx('horn'), 250);
       if (mine) stinger('levelup', 0.6);
