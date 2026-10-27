@@ -1,0 +1,105 @@
+# Bean Jam
+
+**jam.slippylabs.com**: three-on-three bean basketball in a bouncy stadium. It's a recreation of
+*Fall Guys Crown Jam*, the limited-time Fortnite mode from January 2026, kept as close to the
+original's rules and arena as we could rebuild them from Epic's posts, the in-game rules card and
+gameplay footage. Play with friends online, against bots, or both.
+
+It runs on three.js. The stadium, beans and ball are all built in code from data, so the game ships no
+model files.
+
+## The rules (as in Crown Jam)
+
+- **3 v 3**, one walled stadium, one continuous **five-minute** match. Nobody is ever eliminated.
+- Every basket is **one point**, whether it's a shot, a tap-in or a dunk.
+- Get **four points ahead** and you win on the spot (the mercy rule). Otherwise the higher score at
+  0:00 wins. A tie goes to **overtime**: the next score wins. A shot in the air when the clock runs
+  out still counts.
+- Before the match there's a short **warm-up** with a ball in each half. Then everyone lines up for
+  kickoff, with the ball over the centre spot, and both teams race for it. After every basket,
+  everyone goes back to their spots for another kickoff.
+
+## Moves
+
+| | Keyboard / mouse | Pad | Touch |
+|---|---|---|---|
+| Move | WASD / arrows | left stick | stick |
+| Jump, then **double jump** | Space | A | Jump |
+| **Grab** (only the ball, never a bean) / hold to **shoot** | left click, J | X or RT | Grab / Shoot |
+| **Pass** / "pass to me!" | right click, K | Y or RB | Pass / Call |
+| **Tackle**: knocks the ball loose | F | B | Tackle |
+| **Air dodge** (after the double jump) | Shift | LB | Dodge |
+| **Ball Cam** | V | LT / R3 | Cam |
+
+- **Shooting.** Hold to charge, let go to throw. Face the hoop and the meter shows a **green band**:
+  let go in it and the ball drops through. Past 100% the meter goes red and the shot flies long. A quick
+  tap right under the rim always goes in.
+- **Dunking.** The rim is 3.6 m up. A single jump can't reach it with the ball, but a **double jump**
+  or a **bounce pad** can, and a dunk is almost always a point.
+- **Passing** goes to the teammate you're facing, lobbed to where they're running. An opponent can jump
+  and pick it off.
+- **Tackling** knocks the carrier flat and pops the ball loose. Anyone else is just staggered, so
+  nobody can be pinned down.
+
+## The stadium
+
+A 20 x 50 m grass pitch, mirrored end to end and tinted in each team's colour:
+
+- Two big split-colour discs turn slowly on the halfway line, with bumper pucks at their hubs.
+- A raised S-shaped walkway runs through each half, and there are stepped domes and bounce pads along
+  the sides.
+- Bleacher ramps rise to a terrace on both touchlines.
+- At each end an elevated hoop sits in a curved half-dome alcove, with inflatable bean statues in the
+  corners.
+- The hoop you shoot at shows a tick and a beam of light; your own shows a cross.
+
+## How it's built
+
+Forked from Tumble Rush (tumble.slippylabs.com) v1.8.2 @ 94e3ce8, whose bean, netcode and room engine
+it shares. The engine files carry an `ENGINE:` header, and `tools/engine_diff.sh` shows how far they've
+drifted from Tumble's.
+
+- `js/shared/` runs in three places: the server, the solo Worker and the browser's prediction.
+  - `rules.js` holds every number.
+  - `physics.js` is the bean: run, jump, double jump, dodge, tackle, carry and charge.
+  - `ball.js` is the ball: flight, bounces, shots, passes, goals and dunks.
+  - `room.js` is the match.
+  - `bots.js` is the bots.
+  - `arenas/stadium.js` is the stadium.
+- **Netcode.** Your bean is predicted with Tumble's "bean clock". The **ball belongs to the server**:
+  it judges every grab, tackle, catch, dunk and goal. Grabs are judged against where the ball was at
+  your own clock, so you take the ball you saw. Your throws are launched in your browser the moment you
+  let go, using the same code the server runs, so they fly at once and land exactly where the server
+  has them.
+- **Solo** is a private room on the server, with five bots. If the server can't be reached, the same
+  engine runs in a Web Worker (`?offline=1` forces it).
+
+## Running it
+
+```
+cd server && npm ci && cd ..
+JAM_STATIC=1 PORT=18045 node server/server.mjs      # then open http://127.0.0.1:18045/
+```
+
+`JAM_FAST=1` puts every room on the fast clock. `JAM_TEST=1` turns on the test commands
+(`testGive`, `testScore`, `testClock`, `testPlace`). Both are for local testing only.
+
+### Checks
+
+Each check has a CONTROL: a deliberately broken variant that the check must catch.
+
+- **Node:**
+  - `node tools/physics_check.mjs`
+  - `node tools/ball_check.mjs`
+  - `node tools/tackle_check.mjs`
+  - `node tools/match_check.mjs`
+  - `node tools/bot_check.mjs`
+  - `node tools/arena_check.mjs`
+- **Network** (needs a running fast server): `node tools/net_check.mjs --url http://127.0.0.1:18045`
+- **Browser:** `tools/browser_check.py` drives the page with Playwright.
+
+## Coming next
+
+- **v1.1:** the Hype meter and its three abilities: Big Bean, Bounce Pad and Confetti Crash.
+- **v1.2:** the six club kits, crowns and the locker, emotes, and the podium.
+- **v1.3:** the rotating-hammers arena variant, the Hype Surge, and the 3D Lab card.

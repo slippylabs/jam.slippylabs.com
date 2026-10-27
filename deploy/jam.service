@@ -1,0 +1,31 @@
+[Unit]
+Description=jam.slippylabs.com Bean Jam game server (node + socket.io: 3 v 3 rooms around js/shared/room.js)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=jam
+Group=jam
+WorkingDirectory=/opt/jam
+# One process, on purpose: every room lives in this process's memory and its
+# 30 Hz clock. A restart ends every game in progress. (v1.0 keeps nothing on
+# disk; v1.2's crowns will add a StateDirectory and /etc/jam.env.)
+ExecStart=/usr/bin/node /opt/jam/server/server.mjs
+Environment=NODE_ENV=production
+Environment=PORT=8045
+Environment=HOST=127.0.0.1
+EnvironmentFile=-/etc/jam.env
+UMask=0077
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+# Nothing is written: the whole filesystem is read-only to it.
+# A soft ceiling, as the other game servers have, so a leak is throttled and
+# reclaimed before it can push the box into swap.
+MemoryHigh=256M
+
+[Install]
+WantedBy=multi-user.target

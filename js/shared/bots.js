@@ -1,0 +1,205 @@
+// Bots: a bean's input, decided from the room's true state, so a bot plays
+// fair (the same stepBean, the same buttons) and a seed replays the match.
+// Every random draw comes from the room's seeded stream.
+//
+// Each team sorts itself by distance to the ball every few ticks and plays
+// roles off that order:
+//   our ball   the carrier dunks from close in, shoots on a clear lane, taps
+//              in under the rim, passes when pressed, else dribbles; the
+//              other two get open -- one wide and forward, one trailing --
+//              and never stand on each other (the anti-clump rule)
+//   their ball the nearest presses and tackles, the next marks the carrier's
+//              nearest teammate (and jumps for passes), the last keeps the
+//              apron and jumps for shots
+//   loose      the two nearest run to where it will come down and grab it;
+//              the third holds back between the ball and our hoop
+
+import { PHYS, BTN, SHOT, BALL, DT } from './rules.js';
+import { BST, idealShot, handPoint, grabPoint, stepBall } from './ball.js';
+
+const { hypot, atan2, sin, cos, max, min, abs } = Math;
+
+export function newBotMem(rnd) {
+  const skill = 0.45 + rnd() * 0.4;
+  return {
+    skill,
+    react: 0.12 + (1 - skill) * 0.25,   // seconds between seeing something and acting on it
+    dec: 0, prev: 0, plan: null, chargeTo: 0, aim: 0,
+    tx: 0, tz: 0, stuckT: 0, jumpT: 0, grabT: 0, wait: 0, tapT: 0,
+    shooty: 0.55 + rnd() * 0.35, side: rnd() < 0.5 ? -1 : 1,
+  };
+}
+
+const gauss = (rnd) => { let s = 0; for (let i = 0; i < 4; i++) s += rnd(); return (s - 2) / 0.577; };
+const dist2 = (a, b) => hypot(a.x - b.x, a.z - b.z);
+
+/** Where a free ball will be low enough to grab (forward-simulated on a copy), or where it is. */
+function landing(B, C, maxTicks = 45) {
+  if (B.st === BST.HELD || B.st === BST.DEAD) return { x: B.x, z: B.z, y: B.y, t: 0 };
+  if (B.y < 2.2 && hypot(B.vx, B.vz) < 3) return { x: B.x, z: B.z, y: B.y, t: 0 };
+  const X = { ...B };
+  for (let k = 1; k <= maxTicks; k++) {
+    stepBall(X, C, DT);
+    if (X.y < 2.0 && X.vy <= 0) return { x: X.x, z: X.z, y: X.y, t: k * DT };
+  }
+  return { x: X.x, z: X.z, y: X.y, t: maxTicks * DT };
+}
+
+/** Is nobody standing in the first `reach` metres of the lane from p toward the hoop? (A shot is a lob: only a
+ * defender right in front of the shooter can jump and block it.) */
+function laneClear(p, H, opps, reach = 3, w = 1.4) {
+  const dx = H.x - p.x, dz = H.z - p.z, L = hypot(dx, dz) || 1;
+  for (const o of opps) {
+    const u = ((o.x - p.x) * dx + (o.z - p.z) * dz) / (L * L);
+    if (u < 0 || u * L > reach) continue;
+    const px = p.x + dx * u, pz = p.z + dz * u;
+    if (hypot(o.x - px, o.z - pz) < w) return false;
+  }
+  return true;
+}
+
+/** The input that walks bean b toward (tx, tz), easing off at the end. */
+function walk(b, tx, tz, slow = 0.6) {
+  const dx = tx - b.x, dz = tz - b.z, d = hypot(dx, dz);
+  if (d < 0.25) return [0, 0];
+  const k = d < slow ? d / slow : 1;
+  return [(dx / d) * k, (dz / d) * k];
+}
+
+export function botInput(b, C, mem, rnd, view) {
+  const { beans, balls, seat } = view;
+  let x = 0, z = 0, btn = 0, a = mem.aim;
+  mem.dec -= DT; mem.jumpT -= DT; mem.grabT -= DT; mem.tapT -= DT;
+  if (b.st !== 0) { mem.prev = 0; mem.plan = null; return { x: 0, z: 0, b: 0, a }; }
+  const team = b.tm;
+  const H = C.target(team), OWN = C.own(team);
+  const mates = [], opps = [];
+  beans.forEach((c, k) => { if (c && k !== seat) (c.tm === team ? mates : opps).push({ ...c, k }); });
+  // The ball that matters: the one I hold, else the nearest live one.
+  let B = null, bd = Infinity;
+  for (const X of balls) {
+    if (X.st === BST.DEAD) continue;
+    const d = hypot(X.x - b.x, X.z - b.z);
+    if (X.own === seat) { B = X; bd = 0; break; }
+    if (d < bd) { bd = d; B = X; }
+  }
+  const press = (bit) => { if (!(mem.prev & bit)) btn |= bit; };
+
+  if (!B) {
+    // Nothing to play: drift back toward our spot.
+    [x, z] = walk(b, 0, team === 0 ? -6 : 6);
+  } else if (b.hb) {
+    // ------------------------------------------------ carrying
+    const hp = handPoint(b);
+    const dH = hypot(H.x - b.x, H.z - b.z);
+    const I = idealShot(C, team, hp[0], hp[1], hp[2]);
+    const nearOpp = opps.reduce((m, o) => min(m, dist2(o, b)), Infinity);
+    if (mem.plan === 'charge') {
+      a = mem.aim = I.yaw;
+      [x, z] = walk(b, H.x, H.z); x *= 0.15; z *= 0.15;
+      if (!(mem.prev & BTN.ACT)) btn |= BTN.ACT;                     // the press that arms the charge
+      else if (b.ca && b.ch < mem.chargeTo) btn |= BTN.ACT;          // hold it...
+      else mem.plan = null;                                           // ...and let go: the throw
+    } else if (mem.plan === 'dunk') {
+      a = mem.aim = I.yaw;
+      [x, z] = walk(b, H.x, H.z, 0.2);
+      if (b.g && dH < 3.4 && mem.jumpT <= 0) { press(BTN.JUMP); mem.jumpT = 0.25; }
+      else if (!b.g && !b.dj && b.vy < 2.5 && mem.jumpT <= 0) { press(BTN.JUMP); mem.jumpT = 0.3; }
+      if (b.g && dH > 5) mem.plan = null;
+    } else if (mem.plan === 'tap') {
+      a = mem.aim = I.yaw;
+      if (mem.tapT > 0) btn |= BTN.ACT; else mem.plan = null;
+    } else {
+      [x, z] = walk(b, H.x + mem.side * 1.5 * min(1, dH / 12), H.z);
+      a = mem.aim = atan2(x, z);
+      if (mem.dec <= 0) {
+        mem.dec = mem.react;
+        const pressured = nearOpp < 2.4;
+        const open = mates.filter((m) => m.st === 0).map((m) => ({ m, o: opps.reduce((q, o) => min(q, dist2(o, m)), Infinity), d: hypot(H.x - m.x, H.z - m.z) }))
+          .filter((q) => q.o > 3).sort((p, q) => (q.o - 0.3 * q.d) - (p.o - 0.3 * p.d));
+        if (dH < 3.6) mem.plan = rnd() < 0.7 ? 'dunk' : 'tap';
+        else if (dH < 5.2 && rnd() < 0.5) mem.plan = 'tap';
+        else if (Number.isFinite(I.v) && dH < 23 && I.p < 1 && laneClear(b, H, opps) && rnd() < mem.shooty * (dH < 14 ? 0.9 : 0.35)) {
+          mem.plan = 'charge';
+          mem.chargeTo = max(0.04, (I.p + (1 - mem.skill) * 0.11 * gauss(rnd)) * SHOT.full);
+        } else if (pressured && open.length && rnd() < 0.3) {
+          a = mem.aim = atan2(open[0].m.x - b.x, open[0].m.z - b.z);
+          press(BTN.PASS);
+        }
+        if (mem.plan === 'tap') { mem.tapT = DT * 1.5; btn |= BTN.ACT; }
+        if (mem.plan === 'charge') btn |= BTN.ACT;
+      }
+    }
+  } else {
+    // ------------------------------------------------ not carrying
+    mem.plan = null;
+    const cache = view.cache || (view.cache = {});
+    const key = balls.indexOf(B);
+    const L = cache[key] || (cache[key] = landing(B, C));
+    const ballPt = { x: L.x, z: L.z };
+    const order = [{ ...b, k: seat }, ...mates].sort((p, q) => (dist2(p, ballPt) - dist2(q, ballPt)) || (p.k - q.k));
+    const rank = order.findIndex((p) => p.k === seat);
+    const carrier = B.st === BST.HELD ? beans[B.own] : null;
+    const ourBall = carrier && carrier.tm === team;
+    const theirBall = carrier && carrier.tm !== team;
+    const toward = team === 0 ? 1 : -1;             // +z for Pink
+    let tx, tz;
+    if (ourBall) {
+      // Get open: one wide and forward, one trailing; keep 3 m off teammates.
+      const fwd = rank <= 1;
+      tx = (fwd ? 6 : -4) * mem.side; tz = carrier.z + toward * (fwd ? 7 : -2);
+      tz = max(-20, min(20, tz));
+    } else if (theirBall) {
+      const crank = [{ ...b, k: seat }, ...mates].sort((p, q) => (dist2(p, carrier) - dist2(q, carrier)) || (p.k - q.k)).findIndex((p) => p.k === seat);
+      if (crank === 0) {
+        // Press: run at where the carrier is going, tackle in reach.
+        tx = carrier.x + carrier.vx * 0.25; tz = carrier.z + carrier.vz * 0.25;
+        const d = dist2(b, carrier);
+        if (d < 1.7 && b.sc <= 0 && rnd() < 0.35 + mem.skill * 0.4) { press(BTN.TACKLE); }
+      } else if (crank === 1) {
+        // Mark: stand between the carrier and our hoop.
+        const k = 0.35;
+        tx = carrier.x + (OWN.x - carrier.x) * k; tz = carrier.z + (OWN.z - carrier.z) * k;
+      } else {
+        // Keep: the front of our apron.
+        tx = OWN.x * 0.5 + carrier.x * 0.15; tz = OWN.z - Math.sign(OWN.z) * 3.2;
+      }
+    } else {
+      // Loose (or in flight): the two nearest go for it, the third hangs back.
+      if (rank <= 1 || B.st === BST.PASS && B.rcv === seat) { tx = L.x; tz = L.z; }
+      else { tx = (L.x + OWN.x) / 2; tz = (L.z + OWN.z) / 2; }
+      // A shot coming at our hoop: the keeper (nearest the hoop) gets under it.
+      if (B.st === BST.SHOT && B.lt !== team && hypot(B.x - OWN.x, B.z - OWN.z) < 14) {
+        const kr = [{ ...b, k: seat }, ...mates].sort((p, q) => (dist2(p, OWN) - dist2(q, OWN)) || (p.k - q.k)).findIndex((p) => p.k === seat);
+        if (kr === 0) { tx = OWN.x + (B.x - OWN.x) * 0.25; tz = OWN.z + (B.z - OWN.z) * 0.25; }
+      }
+    }
+    // Anti-clump: step away from any teammate closer than 3 m (unless going for a loose ball).
+    if (ourBall || theirBall || rank > 1) {
+      for (const m of mates) {
+        const d = dist2(m, { x: tx, z: tz });
+        if (d < 3 && d > 1e-3) { tx += ((tx - m.x) / d) * (3 - d); tz += ((tz - m.z) / d) * (3 - d); }
+      }
+    }
+    tx = max(-12.8, min(12.8, tx)); tz = max(-26.3, min(26.3, tz));
+    [x, z] = walk(b, tx, tz);
+    // Grab: a ball that is not ours, within reach -- jump for it if it is high.
+    if (!ourBall && B.st !== BST.HELD && !(B.lk === seat && B.lkT > 0)) {
+      const g = grabPoint(b);
+      const dh = hypot(B.x - b.x, B.z - b.z), dy = B.y - g[1];
+      const reach = (b.g ? BALL.grabR : BALL.grabRAir) - 0.1;
+      if (hypot(g[0] - B.x, g[1] - B.y, g[2] - B.z) < reach && mem.grabT <= 0) { press(BTN.ACT); mem.grabT = 0.25; }
+      else if (dh < 1.6 && dy > 0.6 && dy < 3.2 && b.g && mem.jumpT <= 0 && B.vy < 4) { press(BTN.JUMP); mem.jumpT = 0.35; }
+      else if (!b.g && !b.dj && dh < 1.6 && dy > 0.9 && b.vy < 1 && mem.jumpT <= 0) { press(BTN.JUMP); mem.jumpT = 0.3; }
+    }
+    a = mem.aim = atan2(x || sin(b.f), z || cos(b.f));
+  }
+  // Stuck against something: hop.
+  const want = hypot(x, z), sp = hypot(b.vx, b.vz);
+  if (want > 0.5 && sp < 1.2 && b.g) mem.stuckT += DT; else mem.stuckT = 0;
+  if (mem.stuckT > 0.5 && mem.jumpT <= 0) { press(BTN.JUMP); mem.jumpT = 0.4; mem.stuckT = 0; }
+  mem.prev = btn;
+  return { x, z, b: btn, a };
+}
+
+export { PHYS };

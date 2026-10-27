@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bean Jam</title>
+<meta name="description" content="Bean Jam: three-on-three bean basketball in a bouncy stadium. Grab the Jam Ball, tackle it loose, double-jump and dunk. Four points up wins. Play with friends online or against bots.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://jam.slippylabs.com/">
+<meta property="og:title" content="Bean Jam">
+<meta property="og:description" content="Three-on-three bean basketball: grab, tackle, double-jump and dunk. Four points up wins.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Bean Jam">
+<meta name="twitter:description" content="Three-on-three bean basketball. Four points up wins.">
+<meta name="theme-color" content="#ff7eb6">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='8' y='3' width='16' height='26' rx='8' fill='%23ffcf33' stroke='%232a1640' stroke-width='2'/><circle cx='13' cy='11' r='2.6' fill='white'/><circle cx='19' cy='11' r='2.6' fill='white'/><circle cx='13.4' cy='11.3' r='1.2' fill='%232a1640'/><circle cx='19.4' cy='11.3' r='1.2' fill='%232a1640'/></svg>">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<canvas id="view" aria-label="Bean Jam"></canvas>
+
+<!-- ======================================================= title -->
+<section id="title" class="screen" aria-labelledby="t-name">
+  <div class="card title-card">
+    <h1 id="t-name" class="logo"><span>Bean</span> <span>Jam</span></h1>
+    <p class="tagline">Three-on-three bean basketball. Grab the Jam Ball, shoot or dunk it through the other team&rsquo;s hoop. Four points up wins.</p>
+    <label class="field"><span>Your name</span><input id="t-player" maxlength="16" autocomplete="nickname" placeholder="Bean"></label>
+    <div class="t-buttons">
+      <button id="t-solo" class="btn big primary" type="button">Play solo <small>you + 5 bots</small></button>
+      <button id="t-host" class="btn big" type="button">Host a party <small>invite up to 5 friends</small></button>
+      <form id="t-join" class="join-row">
+        <input id="t-code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Room code">
+        <button class="btn" type="submit">Join</button>
+      </form>
+    </div>
+    <p id="t-msg" class="msg" role="status"></p>
+    <details class="howto">
+      <summary>How to play</summary>
+      <ul>
+        <li><b>The match</b> five minutes. Every basket is one point. Get <b>four points ahead</b> and you win on the spot; otherwise the higher score at 0:00 wins, and a tie goes to <b>overtime</b>: next score wins.</li>
+        <li><b>Move</b> WASD / arrows, left stick, or the on-screen stick &nbsp; <b>Camera</b> click the game and move the mouse, Q / E, right stick, or drag</li>
+        <li><b>Jump</b> Space / A &mdash; press again in the air to <b>double jump</b>; then Shift / LB to <b>air dodge</b></li>
+        <li><b>Grab</b> left click / J / X &mdash; grabs only the ball: snatch it off the floor, out of the air, or out of a pass</li>
+        <li><b>Shoot</b> hold the same button to charge, let go to throw. Let go in the <b>green</b> and it goes in; red is too far. A quick tap right under the rim always drops.</li>
+        <li><b>Dunk</b> carry the ball up to the rim and double jump (or bounce off a pad) &mdash; almost always a point</li>
+        <li><b>Pass</b> right click / K / Y &mdash; to the teammate you are facing. Without the ball it calls for a pass.</li>
+        <li><b>Tackle</b> F / B &mdash; knocks the ball loose from whoever holds it. Once every 1.5 seconds.</li>
+        <li><b>Ball Cam</b> V / LT &mdash; the camera follows the ball &nbsp; <b>Sound</b> M</li>
+      </ul>
+    </details>
+  </div>
+</section>
+
+<!-- ======================================================= lobby -->
+<section id="lobby" class="screen" hidden aria-labelledby="l-head">
+  <div class="card lobby-card">
+    <div class="lobby-top">
+      <h2 id="l-head">Lobby</h2>
+      <div id="l-invite" class="invite" hidden>
+        <span>Room <b id="l-code">----</b></span>
+        <button id="l-copy" class="btn small" type="button">Copy invite link</button>
+      </div>
+    </div>
+    <div class="teams">
+      <div class="team t0"><h3>Pink</h3><ol id="l-team0" class="seats" aria-label="Pink team"></ol><button id="l-join0" class="btn small" type="button">Join Pink</button></div>
+      <div class="team t1"><h3>Blue</h3><ol id="l-team1" class="seats" aria-label="Blue team"></ol><button id="l-join1" class="btn small" type="button">Join Blue</button></div>
+    </div>
+    <div class="settings">
+      <div class="set"><span>Bots</span><div id="l-bots" class="seg" role="radiogroup" aria-label="Bots">
+        <button type="button" data-bots="1">Fill empty seats</button><button type="button" data-bots="0">Off</button>
+      </div></div>
+    </div>
+    <p id="l-note" class="note"></p>
+    <div id="l-results" class="last-results" hidden></div>
+    <div class="row">
+      <button id="l-leave" class="btn" type="button">Leave</button>
+      <button id="l-start" class="btn primary big" type="button">Start the match</button>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= hud -->
+<div id="hud" hidden>
+  <div class="scoreboard" id="h-score">
+    <span class="sb-team t0"><i class="sb-bean"></i><b id="h-s0">0</b></span>
+    <span id="h-clock" class="sb-clock">5:00</span>
+    <span class="sb-team t1"><b id="h-s1">0</b><i class="sb-bean"></i></span>
+  </div>
+  <div id="h-sub" class="pill sub" hidden></div>
+  <div id="h-count" class="count" hidden></div>
+  <div id="h-banner" class="banner" hidden></div>
+  <div id="h-prompt" class="prompt" hidden></div>
+  <div id="h-toasts" class="toasts" aria-live="polite"></div>
+  <div id="h-charge" class="charge" hidden aria-hidden="true">
+    <div class="charge-track"><div id="h-band" class="charge-band"></div><div class="charge-over"></div><div id="h-fill" class="charge-fill"></div></div>
+  </div>
+  <div id="h-arrow" class="ball-arrow" hidden aria-hidden="true">&#9650;</div>
+  <div id="h-tackle" class="tackle-ring" hidden title="Tackle: F / pad B"><span>F</span><small>tackle</small></div>
+  <div id="h-cam" class="pill cam" hidden>Ball Cam</div>
+  <div id="h-spec" class="spec" hidden>Spectating &mdash; you&rsquo;ll play next match</div>
+  <div class="hud-buttons">
+    <button id="h-mute" class="btn small" type="button" aria-label="Sound on (M)">&#128266;</button>
+    <button id="h-menu" class="btn small" type="button" aria-label="Menu">&#9776;</button>
+  </div>
+  <div id="h-menu-pane" class="menu-pane" hidden>
+    <button id="m-resume" class="btn" type="button">Back to the match</button>
+    <button id="m-mute" class="btn" type="button">Sound: on (M)</button>
+    <label class="vol">Music <input id="m-vol-music" type="range" min="0" max="100" step="5"></label>
+    <label class="vol">Effects <input id="m-vol-sfx" type="range" min="0" max="100" step="5"></label>
+    <button id="m-skip" class="btn" type="button" hidden>Skip the warm-up (host)</button>
+    <button id="m-end" class="btn" type="button" hidden>End the match (host)</button>
+    <button id="m-leave" class="btn" type="button">Leave the room</button>
+  </div>
+</div>
+
+<!-- ======================================================= results -->
+<section id="results" class="screen" hidden aria-labelledby="r-head">
+  <div class="card results-card">
+    <h2 id="r-head">Results</h2>
+    <p id="r-score" class="final"></p>
+    <p id="r-mvp" class="mvp" hidden></p>
+    <div class="rows-wrap">
+      <table id="r-rows" class="rows">
+        <thead><tr><th scope="col">Bean</th><th scope="col" title="Goals">Pts</th><th scope="col" title="Dunks">Dunk</th><th scope="col" title="Assists">Ast</th><th scope="col" title="Steals: tackles that popped the ball, and interceptions">Stl</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p id="r-next" class="note" aria-live="polite"></p>
+    <div class="row">
+      <button id="r-leave" class="btn" type="button">Leave the room</button>
+      <button id="r-lobby" class="btn primary" type="button">Back to the lobby</button>
+    </div>
+  </div>
+</section>
+
+<div id="loading" class="loading" hidden>Loading the stadium&hellip;</div>
+<p id="fps" class="fps" hidden></p>
+
+<div class="sl-legal"><a href="https://slippylabs.com/privacy.html">Privacy</a></div>
+<style>
+.sl-legal{box-sizing:border-box;position:fixed;left:0;right:0;bottom:0;z-index:6;height:44px;display:flex;align-items:center;justify-content:center;margin:0;padding:0 12px;font-family:"Consolas","SFMono-Regular",Menlo,Monaco,"Courier New",monospace;font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.55;color:#2a1640;pointer-events:none}
+.sl-legal a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;pointer-events:auto}
+.sl-legal a:hover,.sl-legal a:focus-visible{text-decoration:underline;opacity:1}
+body[data-racing="1"] .sl-legal{display:none}
+</style>
+<script src="js/socket.io.min.js"></script>
+<script type="module" src="js/main.js?v=1"></script>
+</body>
+</html>

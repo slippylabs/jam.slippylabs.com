@@ -1,0 +1,131 @@
+// Every number Bean Jam runs on, in one table, so a tuning change is one
+// edit and the oracles (tools/*.mjs) read the same values the game does.
+// Imports nothing: the server, the browser and the solo Worker all load it.
+//
+// Bean Jam recreates Fall Guys Crown Jam (Fortnite, Jan 2026): 3 v 3 in one
+// walled stadium, a single ball, one point a score (shot or dunk), a 4-point
+// lead wins at once, else the higher score at 5:00, a tie goes to overtime and
+// the next score wins. The bean itself is Tumble Rush's (tumble.slippylabs.com),
+// with its dive traded for a double jump, an air dodge and a tackle.
+
+/** Sent in hello. A browser on another protocol reloads once (ES-module imports carry no ?v=). */
+export const PROTOCOL = 1;
+
+export const SEATS = 6;
+export const TEAM_SIZE = 3;
+export const DT = 1 / 30;
+export const teamOf = (s) => (s < TEAM_SIZE ? 0 : 1);
+
+/** The bean: a capsule from its feet (y) up H metres, R wide; and how it moves. */
+export const PHYS = {
+  R: 0.42, H: 1.25,
+  sub: 2,                 // physics substeps per 30 Hz tick
+  g: 26, maxFall: 24,
+  run: 7.2,               // m/s on foot
+  carry: 0.94,            // ...and this much of it with the ball
+  accG: 60, accA: 18,     // how hard the stick pulls the velocity toward the wanted one: ground, air
+  turn: 14,               // rad/s the bean turns to face where it is going
+  jumpV: 9.4,             // apex ~1.62 m, ~5.2 m flat at full run
+  djV: 8.6,               // the double jump: a second push in the air (apex ~2.95 m all told)
+  djRun: 0.85,            // ...which also turns you toward the stick at this much of a run
+  coyote: 0.1,            // a jump still counts this long after running off an edge
+  buffer: 0.12,           // a jump pressed this long before landing happens on landing
+  // The air dodge (only after the double jump): Tumble's dive, kept for the air.
+  dodgeH: 9.0, dodgeUp: 2.5,
+  diveSlide: 0.32,        // belly-down on the ground this long before getting up
+  diveFriction: 22,
+  tumbleMin: 1.0, tumbleGround: 0.35, tumbleFriction: 7, tumbleBounce: 0.25,
+  stateMax: 3,
+  hardLand: -21,          // landing faster than this knocks you over (a pad-dunk drop is ~-17)
+  hazardSpeed: 2.5,
+  knockCap: 16,
+  primVelCap: 25,
+  poof: 1.0,              // seconds out after falling out of the arena (should never happen)
+  push: 0.5,              // bean-on-bean separation, per tick, of the overlap
+  snap: 0.18,             // a grounded bean stays grounded over a dip this deep
+  // The tackle: a lunge (on the ground or in the air) that knocks the ball loose.
+  tackleCd: 1.5,          // seconds between tackles, on the bean's own clock
+  tackleH: 10.5, tackleUp: 2.0,
+  tackleWin: 0.30,        // the lunge can land for this long
+  tackleReach: 1.3,       // centre to centre
+  tackleCone: 0.5,        // cos of the half-angle in front (~60 degrees either side)
+  tackleDy: 1.3,
+  // What a tackle does to a bean without the ball (Tumble's shove): a standing bean hops and staggers...
+  shovePush: 9.5, shoveHop: 3.0, stagger: 0.6, accStagger: 7,
+  shoveAir: 9.5, shoveAirUp: 4,      // ...one in the air (or mid-dodge) is knocked flat
+  immune: 1.2,            // after a tackle lands, that bean cannot be tackled again for this long
+  callCd: 2,              // "pass to me!" at most this often
+  bumpH: 9, bumpUp: 3,    // a bumper (the centre pucks) throws you off sideways
+};
+
+/** Bean states. */
+export const ST = { RUN: 0, DIVE: 2, TUMBLE: 3, POOF: 4 };
+
+/** Per-bean event bits, OR'd together between snapshots: the browser plays sounds and puffs from them. */
+export const EV = {
+  JUMP: 1, BOING: 2, HIT: 4, THUD: 8, DODGE: 16, POOF: 32, SPAWN: 64, TACKLE: 128, TACKLED: 256,
+  DJUMP: 512, GRAB: 1024, THROW: 2048, PASS: 4096, CATCH: 8192, DROP: 16384, CALL: 32768, DUNK: 65536,
+};
+
+/** Input buttons, a bitmask on the wire. ABILITY is v1.1's Hype button (not used yet). */
+export const BTN = { JUMP: 1, ACT: 2, PASS: 4, TACKLE: 8, DODGE: 16, ABILITY: 32 };
+
+/** The Jam Ball. */
+export const BALL = {
+  r: 0.32,
+  g: 16,                  // floatier than a bean: a lob hangs
+  sub: 4,                 // a 23 m/s ball moves under 0.2 m a substep
+  e: 0.72, eWall: 0.6, eRim: 0.55, ePad: 0.8, eBump: 1.1,
+  fric: 0.85,             // tangential speed kept at a bounce
+  roll: 2.0,              // m/s^2 of rolling drag on the ground
+  sleep: 0.3,             // slower than this on the ground, it stops
+  hold: 1.62,             // the ball's centre above the carrier's feet (overhead)
+  grabWin: 0.20,          // a grab press reaches for this long
+  grabR: 1.05, grabRAir: 1.25,
+  lockThrower: 0.20,      // the thrower cannot catch their own throw for this long (then: air dribble)
+  lockVictim: 0.80,       // a tackled carrier cannot grab the ball back for this long
+  catchR: 1.4,            // a pass is caught automatically by its receiver this close
+  popUp: 6.5, popFwd: 3.5,
+  rewind: 0.30,           // a grab is judged against where the ball was this long ago at most (lag)
+  hist: 24,               // ticks of ball history kept for that
+};
+
+/** Shooting. Hold to charge, release to throw; a green band on the meter is "in". */
+export const SHOT = {
+  full: 1.0,              // seconds to charge to 100%
+  maxHold: 1.6,           // the charge stops growing here (160%: far too far)
+  vMin: 8, vMax: 23,      // launch speed at 0% and 100%
+  over: 1.2,              // above 100% the throw goes this much harder (red: too far)
+  theta: 52 * Math.PI / 180, thetaMax: 78 * Math.PI / 180, thetaFree: 45 * Math.PI / 180,
+  cone: 0.30,             // rad: aimed this close to the hoop, the throw snaps onto it
+  winAbs: 0.9, winRel: 0.06,   // m/s either side of the perfect speed that still counts as perfect
+  tap: 0.18,              // a press shorter than this...
+  tapRange: 5.0,          // ...this close to the rim is a tap-shot: always in
+  aimUp: 0.05,
+};
+
+/** Passing: a lob to the teammate you are facing, led to where they are running. */
+export const PASS = { tMin: 0.45, tMax: 1.1, tPerM: 1 / 22, lead: 4, cone: 1.2 };
+
+/** The match. */
+export const MATCH = {
+  mercy: 4,               // a lead this big wins at once
+  clock: 300,             // five minutes
+  lastMinute: 60,
+  assist: 6,              // the last teammate to pass to the scorer within this long gets an assist
+  buzzerMax: 2.5,         // a shot in the air at 0:00 still counts for this long
+};
+
+export const TIMING = {
+  normal: { warm: 20, kick: 3, goal: 3, results: 9 },
+  fast: { warm: 0.5, kick: 0.3, goal: 0.3, results: 0.6 },
+};
+
+/** The two teams of v1.0 (the six clubs arrive in v1.2): each seat a shade of its team's colour. */
+export const TEAMS = [
+  { name: 'Pink', color: '#ff5fa2', shades: ['#ff5fa2', '#ff86bb', '#e8478d'], dark: '#b8326f' },
+  { name: 'Blue', color: '#3fb7ff', shades: ['#3fb7ff', '#73cbff', '#279de6'], dark: '#1f74ad' },
+];
+export const COLORS = [...TEAMS[0].shades, ...TEAMS[1].shades];
+
+export const BOT_NAMES = ['Jellybean', 'Wobbles', 'Sir Topple', 'Gumdrop', 'Noodle', 'Puddin', 'Bumper', 'Sprinkles', 'Kerplunk', 'Marsh', 'Swish', 'Dunkles'];
