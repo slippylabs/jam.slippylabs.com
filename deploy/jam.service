@@ -8,13 +8,17 @@ User=jam
 Group=jam
 WorkingDirectory=/opt/jam
 # One process, on purpose: every room lives in this process's memory and its
-# 30 Hz clock. A restart ends every game in progress. (v1.0 keeps nothing on
-# disk; v1.2's crowns will add a StateDirectory and /etc/jam.env.)
+# 30 Hz clock. A restart ends every game in progress. Crowns and the locker are
+# in SQLite under /var/lib/jam (StateDirectory), so they survive it.
 ExecStart=/usr/bin/node /opt/jam/server/server.mjs
 Environment=NODE_ENV=production
 Environment=PORT=8045
 Environment=HOST=127.0.0.1
-EnvironmentFile=-/etc/jam.env
+Environment=JAM_DB=/var/lib/jam/jam.db
+# JAM_SECRET (the guest-cookie key): root-only, outside the repo.
+EnvironmentFile=/etc/jam.env
+StateDirectory=jam
+StateDirectoryMode=0700
 UMask=0077
 Restart=on-failure
 RestartSec=3
@@ -22,7 +26,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-# Nothing is written: the whole filesystem is read-only to it.
+# The only thing written is the crown store, in the StateDirectory (0700, files 0600).
 # A soft ceiling, as the other game servers have, so a leak is throttled and
 # reclaimed before it can push the box into swap.
 MemoryHigh=256M

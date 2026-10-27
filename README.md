@@ -61,6 +61,32 @@ picked in the lobby:
 The meter's maximum was never published. At 100, bots chained Big Beans and every match ended on the
 mercy rule within two minutes, so it's 450: about two or three abilities per player per match.
 
+## Clubs, crowns, emotes and the podium (v1.2)
+
+- **Clubs.** Every match draws two of Crown Jam's six clubs:
+  - Bean City Birds
+  - Dunktown Dinos
+  - Fairycorn Stampede
+  - Fallhalla Longboats
+  - Plunderdome Pirates
+  - Windy Wood Howlers
+
+  The beans wear the club kit: shades of the club's colour, an accent band, and a jersey number from 1
+  to 3. The stadium, the crowd and the scoreboard all take the two clubs' colours.
+- **Crowns.** When a match ends, the server pays a crown to every human on the winning team. There are
+  three exceptions:
+  - The other team was empty. That's practice; with bots on, there's always another team.
+  - The host ended the match early.
+  - The match was a draw.
+
+  Spend crowns in the **Locker** on hats, faces and trails. There are no skins: the club kit is your
+  outfit. Without an account a browser plays as a guest, kept by a `jb_guest` cookie. Sign in and the
+  guest's crowns move into your account. This is Tumble Rush's store, ported.
+- **Emotes.** Crown Jam's four: Basketball, Cheer, Self High Five and Warm Up. Use keys 1–4, the d-pad,
+  or the touch Emote button. You can play one every 1.5 s.
+- **The podium.** After the final whistle the winners stand on a podium on the centre spot, with everyone
+  else around it. Everyone is free to move and tackle for 8 seconds, then the results come up.
+
 ## The stadium
 
 A 20 x 50 m grass pitch, mirrored end to end and tinted in each team's colour:
@@ -117,10 +143,11 @@ Each check has a CONTROL: a deliberately broken variant that the check must catc
   - `node tools/bot_check.mjs`
   - `node tools/arena_check.mjs`
   - `node tools/hype_check.mjs`
+  - `node tools/podium_check.mjs`
+  - `node tools/store_check.mjs` (crowns: the store on its own with `--store-only`, else over a `JAM_TEST=1` server)
 - **Network** (needs a running fast server): `node tools/net_check.mjs --url http://127.0.0.1:18045`
 - **Browser:** `tools/browser_check.py` drives the page with Playwright.
 
 ## Coming next
 
-- **v1.2:** the six club kits, crowns and the locker, emotes, and the podium.
 - **v1.3:** the rotating-hammers arena variant, the Hype Surge, and the 3D Lab card.

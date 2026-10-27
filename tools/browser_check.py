@@ -88,6 +88,14 @@ async def main():
         check(await js(pg, "() => !document.getElementById('title').hidden && document.title === 'Bean Jam'"), 'the title screen comes up')
         await pg.click('#t-solo')
         await wait_for(pg, "() => !document.getElementById('lobby').hidden")
+        heads = await js(pg, "() => [...document.querySelectorAll('.team h3')].map(h => h.textContent)")
+        check(len(heads) == 2 and all('Pink' not in h and 'Blue' not in h and len(h) > 8 for h in heads) and heads[0] != heads[1], f'the lobby shows the two clubs drawn for the match ({heads})')
+        await pg.click('#l-locker')
+        await pg.wait_for_timeout(500)
+        opened = await js(pg, "() => !document.getElementById('locker').hidden && document.querySelectorAll('#lk-items button').length > 0")
+        await pg.keyboard.press('Escape')
+        await pg.wait_for_timeout(300)
+        check(opened and await js(pg, "() => document.getElementById('locker').hidden"), 'the Locker opens from the lobby (with items) and Esc closes it')
         n = await js(pg, "() => document.querySelectorAll('#l-abil button').length")
         await pg.click('#l-abil button:nth-child(3)')
         await pg.wait_for_timeout(300)
@@ -128,7 +136,9 @@ async def main():
             await pg.set_viewport_size({'width': 1280, 'height': 760})
 
         if not LIVE:
-            # Hype: the ring fills, R fires the ability picked in the lobby (Big Bean by default).
+            # Hype: the ring fills, R fires the ability picked in the lobby (Big Bean by default). (In play: the
+            # shot above may have scored, and the button is dead in a goal celebration and a kickoff.)
+            await wait_for(pg, "() => window.__jam.G.board?.phase === 'play' && window.__jam.G.frame?.newest?.ph === 'play'", 12000)
             await js(pg, "() => window.__jam.G.conn.send('cmd', { c: 'testHype' })")
             ready = await wait_for(pg, "() => document.getElementById('h-hype').classList.contains('ready')", 4000)
             await pg.keyboard.press('KeyR')
@@ -142,12 +152,16 @@ async def main():
         await pg.keyboard.press('Escape')
         await pg.wait_for_timeout(200)
         check(await js(pg, "() => document.getElementById('h-menu-pane').hidden"), 'Esc closes it again')
+        await pg.keyboard.press('Digit2')
+        emo = await wait_for(pg, "() => window.__jam.G.beans[window.__jam.G.seat]?.emoting", 3000)
+        check(emo, 'key 2: your bean cheers (the emote reaches the room and comes back)')
         await pg.keyboard.press('KeyV')
         await pg.wait_for_timeout(200)
         check(await js(pg, "() => window.__jam.G.ballCam && !document.getElementById('h-cam').hidden"), 'V turns Ball Cam on')
         await pg.keyboard.press('KeyV')
 
         # ---- 4. the fake gamepad
+        await wait_for(pg, "() => window.__jam.G.frame?.newest?.ph === 'play'", 12000)
         await pg.wait_for_timeout(300)
         x0 = await js(pg, "() => window.__jam.G.mc.pred.z")
         await js(pg, "() => { window.__pad.axes[1] = -1; }")          # stick forward
@@ -166,8 +180,15 @@ async def main():
         await pg.wait_for_timeout(200)
         check(await js(pg, "() => document.getElementById('h-menu-pane').hidden"), 'pad: B closes it (Back)')
 
-        # ---- the end, the results, Back
-        await js(pg, "() => window.__jam.G.conn.send('cmd', { c: 'end' })")
+        # ---- the end: the podium (not live: it needs the test clock), the results, Back
+        if not LIVE:
+            await js(pg, "() => { window.__jam.G.conn.send('cmd', { c: 'testScore', t: 0, n: 2 }); window.__jam.G.conn.send('cmd', { c: 'testClock', s: 0.1 }); }")
+            pod = await wait_for(pg, "() => window.__jam.G.board?.phase === 'podium' && window.__jam.G.frame?.newest?.pod === 1", 6000)
+            on = await js(pg, "() => { const me = window.__jam.G.frame?.me; return me ? +me.y.toFixed(2) : null }")
+            check(pod and on is not None and on > 1.0, f'the final whistle: the podium, and the winners (us) stand on it (y {on})')
+            await wait_for(pg, "() => window.__jam.G.board?.phase === 'results'", 12000)
+        else:
+            await js(pg, "() => window.__jam.G.conn.send('cmd', { c: 'end' })")
         check(await wait_for(pg, "() => !document.getElementById('results').hidden", 4000), 'the host ends the match: the results come up')
         res = await js(pg, "() => ({ head: document.getElementById('r-head').textContent, score: document.getElementById('r-score').textContent, rows: document.querySelectorAll('#r-rows tbody tr').length })")
         check(res['rows'] >= 1 and '–' in res['score'], f'with a score and the stat table ({res})')
@@ -208,7 +229,7 @@ async def main():
         await ph.wait_for_timeout(1000)
         await solo_to_play(ph, tap=True)
         await ph.wait_for_timeout(800)
-        check(await js(ph, "() => !document.querySelector('.touch').hidden && document.querySelectorAll('.touch .tb').length === 7"), 'phone: the touch controls (seven, with Hype) show in play')
+        check(await js(ph, "() => !document.querySelector('.touch').hidden && document.querySelectorAll('.touch .tb:not(.tb-e)').length === 8"), 'phone: the touch controls (eight, with Hype and Emote) show in play')
         # Nothing on the touch cluster overlaps anything else in it.
         over = await js(ph, """() => { const els = [...document.querySelectorAll('.touch .tb, .touch .stick')].map(e => [e.dataset.k, e.getBoundingClientRect()]);
             const hit = []; for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) { const a = els[i][1], c = els[j][1];

@@ -15,6 +15,7 @@
 //   Air dodge            Shift, Ctrl       pad LB       Dodge
 //   Hype ability         R                 pad LT       Hype (rainbow when full)
 //   Ball Cam             V, C              pad R3       Cam
+//   Emotes 1-4           1, 2, 3, 4        d-pad        Emote (then pick one)
 //
 // A press is LATCHED until it has been sampled once, so a tap shorter than a
 // 30 Hz tick is never lost between samples. Shooting needs the HOLD: ACT is
@@ -58,6 +59,8 @@ export function createInput(root, canvas) {
     keys.add(e.code);
     if (which) { if (latch[which] !== undefined) latch[which] = true; press(which); }
     if (e.code === 'Escape' || e.code === 'Tab') press('menu');
+    const em = /^Digit([1-4])$/.exec(e.code);
+    if (em && playing()) press(`emote${em[1]}`);
   });
   addEventListener('keyup', (e) => { keys.delete(e.code); });
   addEventListener('blur', () => { keys.clear(); mouse.act = mouse.pass = false; });
@@ -94,6 +97,8 @@ export function createInput(root, canvas) {
   ui.innerHTML = '<div class="stick" data-k="stick"><div class="nub"></div></div>'
     + '<button class="tb tb-cam" type="button" data-k="cam" aria-label="Ball Cam">Cam</button>'
     + '<button class="tb tb-hype" type="button" data-k="hype" aria-label="Hype ability">Hype</button>'
+    + '<button class="tb tb-emote" type="button" data-k="emote" aria-label="Emote">\u{1F600}</button>'
+    + '<div class="emotes">' + ['\u{1F3C0}', '\u{1F389}', '\u{270B}', '\u{1F4AA}'].map((ic, i) => `<button class="tb tb-e" type="button" data-e="${i + 1}" aria-label="Emote ${i + 1}">${ic}</button>`).join('') + '</div>'
     + '<button class="tb tb-dodge" type="button" data-k="dodge">Dodge</button>'
     + '<button class="tb tb-tackle" type="button" data-k="tackle">Tackle</button>'
     + '<button class="tb tb-pass" type="button" data-k="pass">Pass</button>'
@@ -115,7 +120,13 @@ export function createInput(root, canvas) {
   const endStick = (e) => { if (e.pointerId !== touch.id) return; touch.id = null; touch.x = touch.y = 0; nub.style.transform = ''; };
   stick.addEventListener('pointerup', endStick);
   stick.addEventListener('pointercancel', endStick);
-  for (const b of ui.querySelectorAll('.tb')) {
+  // The Emote button opens four choices for a few seconds; picking one plays it.
+  let emoClose = 0;
+  for (const b of ui.querySelectorAll('.tb-e')) b.addEventListener('pointerdown', (e) => { e.preventDefault(); press(`emote${b.dataset.e}`); ui.classList.remove('emo-open'); });
+  ui.querySelector('.tb-emote').addEventListener('pointerdown', (e) => {
+    e.preventDefault(); ui.classList.toggle('emo-open'); clearTimeout(emoClose); emoClose = setTimeout(() => ui.classList.remove('emo-open'), 3000);
+  });
+  for (const b of ui.querySelectorAll('.tb:not(.tb-e):not(.tb-emote)')) {
     const k = b.dataset.k;
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); if (k !== 'cam') { touch[k] = true; latch[k] = true; } b.classList.add('on'); press(k); });
     const up = () => { if (k !== 'cam') touch[k] = false; b.classList.remove('on'); };
@@ -154,12 +165,13 @@ export function createInput(root, canvas) {
         if (latch[kk] !== undefined) latch[kk] = true;
         press(kk);
         if (k === 'jump') press('pad-a');
+        // The d-pad also says it was the d-pad: in play it emotes (a pushed stick only moves the menus' focus).
+        if (k === 'up' || k === 'down' || k === 'left' || k === 'right') press(`dpad-${k}`);
         if (k === 'tackle') press('pad-b');
       }
     }
     padLook = { x: pad.rx, y: pad.ry };
-    let x = pad.lx, y = pad.ly;
-    if (pad.dx || pad.dy) { x = pad.dx; y = pad.dy; }
+    const x = pad.lx, y = pad.ly;            // (the d-pad emotes in play, so only the stick moves)
     const held = (b) => !!b?.pressed;
     return { x, y, jump: held(B[PAD.A]), act: held(B[PAD.X]) || held(B[PAD.RT]), pass: held(B[PAD.Y]) || held(B[PAD.RB]), tackle: held(B[PAD.B]), dodge: held(B[PAD.LB]), hype: held(B[PAD.LT]) };
   }

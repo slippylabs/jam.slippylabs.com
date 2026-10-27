@@ -9,7 +9,7 @@
 // with its dive traded for a double jump, an air dodge and a tackle.
 
 /** Sent in hello. A browser on another protocol reloads once (ES-module imports carry no ?v=). */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 
 export const SEATS = 6;
 export const TEAM_SIZE = 3;
@@ -144,11 +144,33 @@ export const MATCH = {
 };
 
 export const TIMING = {
-  normal: { warm: 20, kick: 3, goal: 3, results: 9 },
-  fast: { warm: 0.5, kick: 0.3, goal: 0.3, results: 0.6 },
+  normal: { warm: 20, kick: 3, goal: 3, podium: 8, results: 9 },
+  fast: { warm: 0.5, kick: 0.3, goal: 0.3, podium: 0.4, results: 0.6 },
 };
 
-/** The two teams of v1.0 (the six clubs arrive in v1.2): each seat a shade of its team's colour. */
+/** Crown Jam's four emotes (v1.2): keys 1-4, the d-pad, or the touch Emote button; one every EMOTE_CD s. */
+export const EMOTES = [null, { id: 1, name: 'Basketball', icon: '\u{1F3C0}' }, { id: 2, name: 'Cheer', icon: '\u{1F389}' }, { id: 3, name: 'Self High Five', icon: '\u{270B}' }, { id: 4, name: 'Warm Up', icon: '\u{1F4AA}' }];
+export const EMOTE_CD = 1.5;
+/** The podium after the final whistle (v1.2): a disc on the centre spot, the winners on top, everyone free. */
+export const PODIUM = { r: 3.2, top: 1.2 };
+
+/**
+ * Crown Jam's six clubs (v1.2). Every match draws two; their kits dress the beans (shades of the club's
+ * main colour, numbered 1-3), and the stadium, the hoops' beams and the scoreboard take their colours.
+ * main = the kit and that half of the pitch, light/walk = walkways and trim, dark = the alcove trim,
+ * accent = the band round the kit.
+ */
+export const CLUBS = [
+  { id: 'birds', name: 'Bean City Birds', main: '#3f8cff', light: '#bcd8ff', walk: '#d6e7ff', dark: '#1f5bbf', accent: '#ffd23f', shades: ['#3f8cff', '#6aa7ff', '#2a74e6'], emblem: '\u{1F426}' },
+  { id: 'dinos', name: 'Dunktown Dinos', main: '#ff8a2a', light: '#ffd2a8', walk: '#ffe3c8', dark: '#c45f0e', accent: '#5ed05e', shades: ['#ff8a2a', '#ffa65c', '#ec7414'], emblem: '\u{1F996}' },
+  { id: 'fairy', name: 'Fairycorn Stampede', main: '#2ec4b6', light: '#b5efe9', walk: '#d2f6f2', dark: '#178a80', accent: '#ff7eb6', shades: ['#2ec4b6', '#5ed6ca', '#1faea1'], emblem: '\u{1F984}' },
+  { id: 'vikings', name: 'Fallhalla Longboats', main: '#3fae5a', light: '#c3e8b9', walk: '#dcf1d4', dark: '#2c7a3f', accent: '#a8743f', shades: ['#3fae5a', '#64c27a', '#2f9a4a'], emblem: '\u{26F5}' },
+  { id: 'pirates', name: 'Plunderdome Pirates', main: '#ff5fa2', light: '#ffc2dc', walk: '#ffd6e8', dark: '#b8326f', accent: '#7cc8ff', shades: ['#ff5fa2', '#ff86bb', '#e8478d'], emblem: '\u{1F3F4}' },
+  { id: 'howlers', name: 'Windy Wood Howlers', main: '#8f5bff', light: '#d6c3ff', walk: '#e6dbff', dark: '#5f35c4', accent: '#ff9f40', shades: ['#8f5bff', '#a87dff', '#7a45ec'], emblem: '\u{1F43A}' },
+];
+export const clubOf = (id) => CLUBS.find((c) => c.id === id) || CLUBS[0];
+
+/** The two teams of v1.0 (v1.2's clubs dress them per match): each seat a shade of its team's colour. */
 export const TEAMS = [
   { name: 'Pink', color: '#ff5fa2', shades: ['#ff5fa2', '#ff86bb', '#e8478d'], dark: '#b8326f' },
   { name: 'Blue', color: '#3fb7ff', shades: ['#3fb7ff', '#73cbff', '#279de6'], dark: '#1f74ad' },

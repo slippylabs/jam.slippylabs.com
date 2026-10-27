@@ -34,6 +34,10 @@
       </form>
     </div>
     <p id="t-msg" class="msg" role="status"></p>
+    <div class="acct" id="t-acct">
+      <button id="t-locker" class="btn small crowns" type="button">&#128081; <b class="crown-n">0</b> &middot; Locker</button>
+      <span class="who" id="t-who"></span>
+    </div>
     <details class="howto">
       <summary>How to play</summary>
       <ul>
@@ -46,6 +50,8 @@
         <li><b>Pass</b> right click / K / Y &mdash; to the teammate you are facing. Without the ball it calls for a pass.</li>
         <li><b>Tackle</b> F / B &mdash; knocks the ball loose from whoever holds it. Once every 1.5 seconds.</li>
         <li><b>Hype</b> fills as you play (faster for tackles, passes, steals and dunks). Full, press R / LT for the ability you picked in the lobby: <b>Big Bean</b> (huge for 10 s, flattens anyone you touch, still carries and dunks), <b>Bounce Pad</b> (a drum anyone can launch off) or <b>Confetti Crash</b> (a homing rocket that knocks the ball loose).</li>
+        <li>Win a match (with the other team on the pitch &mdash; bots count) and every bean on your team earns a <b>crown</b>; spend crowns in the <b>Locker</b> on hats, faces and trails. Your club&rsquo;s kit is your outfit in a match.</li>
+        <li><b>Emotes</b> 1&ndash;4 or the d-pad: Basketball, Cheer, Self High Five, Warm Up</li>
         <li><b>Ball Cam</b> V / R3 &mdash; the camera follows the ball &nbsp; <b>Sound</b> M</li>
       </ul>
     </details>
@@ -57,6 +63,7 @@
   <div class="card lobby-card">
     <div class="lobby-top">
       <h2 id="l-head">Lobby</h2>
+      <button id="l-locker" class="btn small crowns" type="button">&#128081; <b class="crown-n">0</b> &middot; Locker</button>
       <div id="l-invite" class="invite" hidden>
         <span>Room <b id="l-code">----</b></span>
         <button id="l-copy" class="btn small" type="button">Copy invite link</button>
@@ -121,6 +128,7 @@
   <div class="card results-card">
     <h2 id="r-head">Results</h2>
     <p id="r-score" class="final"></p>
+    <p id="r-crown" class="crown-line" hidden></p>
     <p id="r-mvp" class="mvp" hidden></p>
     <div class="rows-wrap">
       <table id="r-rows" class="rows">
@@ -137,6 +145,30 @@
 </section>
 
 <p id="fps" class="fps" hidden></p>
+
+<!-- ======================================================= locker -->
+<section id="locker" class="screen" hidden aria-labelledby="lk-head">
+  <div class="card locker-card">
+    <div class="lobby-top">
+      <h2 id="lk-head">Locker</h2>
+      <span class="crowns-big">&#128081; <b class="crown-n">0</b></span>
+    </div>
+    <div class="locker-body">
+      <canvas id="lk-view" width="240" height="240" aria-label="Your bean"></canvas>
+      <div class="locker-shop">
+        <div id="lk-slots" class="seg" role="tablist" aria-label="Slot"></div>
+        <ul id="lk-items" class="items"></ul>
+        <p id="lk-msg" class="note" role="status"></p>
+      </div>
+    </div>
+    <div id="lk-merge" class="merge" hidden>
+      <span id="lk-merge-text"></span>
+      <button id="lk-merge-go" class="btn small primary" type="button">Bring them over</button>
+    </div>
+    <p id="lk-acct" class="note"></p>
+    <div class="row"><button id="lk-back" class="btn" type="button">Back</button></div>
+  </div>
+</section>
 
 <div class="sl-legal"><a href="https://slippylabs.com/privacy.html">Privacy</a></div>
 <style>

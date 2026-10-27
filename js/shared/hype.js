@@ -6,7 +6,7 @@
 //   pad    { id, own, x, y (its top), z, born, uses }     -> padPrim(pad) for the arena (arena.with)
 //   rocket { id, own, tm, x, y, z, vx, vy, vz, age, tgt }  -> stepRocket() until it says where it blew up
 
-import { PADS, ROCKET, ST, PHYS } from './rules.js';
+import { PADS, ROCKET, ST, PHYS, PODIUM } from './rules.js';
 import { compilePrim, wrap, q4 } from './geom.js';
 import { scaleOf } from './physics.js';
 
@@ -43,6 +43,12 @@ export function padPrim(pad) {
   // against it). Touch a dome from any side and the contact points up: you bounce as you reach it.
   const Rs = (PADS.r * PADS.r + PADS.h * PADS.h) / (2 * PADS.h);
   return compilePrim({ shape: 'sph', x: pad.x, y: pad.y - Rs, z: pad.z, r: Rs, mat: 'bounce', pow: PADS.pow, kick: PADS.kick, padId: pad.id, color: '#ffe066' }, 1000 + pad.id);
+}
+
+/** The podium after the final whistle (v1.2): a disc on the centre spot (shifted 2 m toward Pink's end, clear
+ * of the turning discs), there only in the 'podium' phase, for the room and the browser alike. */
+export function podiumPrim() {
+  return compilePrim({ shape: 'cyl', x: 0, y: PODIUM.top - 1, z: -2, r: PODIUM.r, h: 2, color: '#fff3c4', color2: '#ffd23f', pattern: 'rings', tag: 'podium', padId: null }, 2000);
 }
 
 /** The opponent a rocket from b goes for: the nearest in front (within ROCKET.cone of facing), else the nearest. */

@@ -25,7 +25,8 @@ export const RIM = { y: 3.6, r: 0.75, z: 24.5 };
 const PITCH = { w: 20, l: 50 };
 const WALL = { x: 13.5, z: 27, y: 17 };
 
-const tint = {
+/** Each half's colours as authored (Pink's, Blue's); the view swaps them for the two clubs' (view/world.js). */
+export const tint = {
   0: { main: TEAMS[0].color, light: '#ffc2dc', walk: '#ffd6e8', dark: TEAMS[0].dark, grass: '#7fd36b' },
   1: { main: TEAMS[1].color, light: '#bfe6ff', walk: '#d4efff', dark: TEAMS[1].dark, grass: '#6fcf86' },
 };

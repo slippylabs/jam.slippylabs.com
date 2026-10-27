@@ -4,7 +4,7 @@
 // (matchclient.js), and sends your input.
 
 import { createStage, THREE, PERF_LITE } from './view/stage.js';
-import { buildWorld } from './view/world.js';
+import { buildWorld, disposeWorld } from './view/world.js';
 import { makeBean, makePuffs } from './view/beans.js';
 import { makeBallView } from './view/ball.js';
 import { createInput, isTouch } from './input.js';
@@ -13,7 +13,8 @@ import { createMatchClient } from './matchclient.js';
 import { getArena } from './shared/arenas/index.js';
 import { wrap } from './shared/geom.js';
 import { idealShot, perfectBand, handPoint, BST } from './shared/ball.js';
-import { EV, ST, PROTOCOL, SEATS, TEAMS, PHYS, SHOT, TIMING, MATCH, HYPE, ABILITIES, ABILITY, PADS, BIG, teamOf } from './shared/rules.js';
+import { EV, ST, PROTOCOL, SEATS, PHYS, SHOT, TIMING, MATCH, HYPE, ABILITIES, ABILITY, PADS, BIG, EMOTES, PODIUM, clubOf, teamOf } from './shared/rules.js';
+import { createLocker } from './locker.js';
 import { sfx, setMuted, isMuted, song, setIntensity, stinger, setPaused, setVolume, getVolume, kit as audioKit } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -25,7 +26,7 @@ const stage = createStage(canvas);
 const input = createInput(document.body, canvas);
 const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 1600);
 // (room.js's PLAYING; its LIVE also counts the results)
-const PLAYING = new Set(['warm', 'kick', 'play', 'goal', 'buzzer']);
+const PLAYING = new Set(['warm', 'kick', 'play', 'goal', 'buzzer', 'podium']);
 
 const G = {
   conn: null, seat: -1, board: null, boardAt: 0, skipRes: null, resSeen: null, world: null, arenaId: null, C: null,
@@ -33,7 +34,14 @@ const G = {
   cam: { yaw: 0, el: 0.32, dist: 8.5, tx: 0, ty: 1, tz: 0, snap: true }, ballCam: false,
   lastPhase: '', countShown: null, bannerT: 0, promptT: 0, subT: 0, menu: false, offline: false, hypeSaid: false,
 };
+const locker = createLocker({
+  color: () => G.board?.seats?.[G.seat]?.color || '#ff5fa2',
+  onLook: () => G.conn?.send('look'),
+});
+G.locker = locker;
 window.__jam = { G, stage, camera, audio: audioKit };
+/** The two clubs playing (or about to): name, colours, emblem. */
+const club = (t) => G.board?.teams?.[t] || { name: t ? 'Blue' : 'Pink', color: t ? '#3fb7ff' : '#ff5fa2', dark: '#333', light: '#eee', accent: '#fff', emblem: '' };
 
 const myTeam = () => (G.seat >= 0 ? teamOf(G.seat) : -1);
 const entrant = (s) => G.board?.match?.entrants?.[s] || null;
@@ -54,6 +62,8 @@ function toast(msg) {
 function banner(text, gold = false, secs = 2.2) {
   const b = $('h-banner');
   b.textContent = text; b.className = `banner${gold ? ' gold' : ''}`; b.hidden = false;
+  // Long club names: the type shrinks to fit the screen across (it never wraps).
+  b.style.setProperty('--n', String(Math.max(10, [...text].length)));
   b.style.animation = 'none'; void b.offsetWidth; b.style.animation = '';
   G.bannerT = performance.now() + secs * 1000;
 }
@@ -66,11 +76,20 @@ function prompt(text, hot = false, secs = 1.2) {
 const titleMsg = (m) => { $('t-msg').textContent = m || ''; };
 
 // ------------------------------------------------------------ the world
-function ensureWorld(id) {
-  if (G.arenaId === id && G.world) return;
+/** The stadium, dressed in the two clubs' colours (rebuilt when they change: a new match draws new clubs). */
+function ensureWorld(id, clubs = null) {
+  const key = `${id}|${clubs ? clubs.map((c) => c.id).join(',') : ''}`;
+  if (G.worldKey === key && G.world) return;
+  G.worldKey = key;
   G.arenaId = id;
   G.C = getArena(id);
-  G.world = buildWorld(G.C);
+  if (G.world) {
+    for (const b of G.beans) if (b) b.root.parent?.remove(b.root);
+    for (const v of G.ballViews) v?.dispose();
+    clearObjects();
+    disposeWorld(G.world);
+  }
+  G.world = buildWorld(G.C, clubs);
   G.puffs = makePuffs(G.world.scene);
   G.ballViews = [];
   for (const b of G.beans) if (b) G.world.scene.add(b.root);
@@ -81,7 +100,15 @@ function ensureWorld(id) {
 const padGeo = new THREE.CylinderGeometry(PADS.r, PADS.r * 1.05, PADS.h, 24);
 const padMats = [new THREE.MeshStandardMaterial({ color: '#ffe066', roughness: 0.4 }), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.3, emissive: new THREE.Color('#ffe066').multiplyScalar(0.3) }), new THREE.MeshStandardMaterial({ color: '#ffe066' })];
 const rocketGeo = new THREE.ConeGeometry(0.22, 0.8, 10); rocketGeo.rotateX(Math.PI / 2);
+let podiumMesh = null;
 function drawObjects(fr, dt) {
+  // The podium disc, while the room has one (its collider is hype.js podiumPrim).
+  if (fr.newest.pod && !podiumMesh) {
+    podiumMesh = new THREE.Mesh(new THREE.CylinderGeometry(PODIUM.r, PODIUM.r, 2, 40), [padMats[0], padMats[1], padMats[0]]);
+    podiumMesh.position.set(0, PODIUM.top - 1, -2); podiumMesh.castShadow = podiumMesh.receiveShadow = !PERF_LITE;
+    G.world.scene.add(podiumMesh);
+    G.puffs?.confetti(0, PODIUM.top, -2, PERF_LITE ? 30 : 70);
+  } else if (!fr.newest.pod && podiumMesh) { G.world.scene.remove(podiumMesh); podiumMesh.geometry.dispose(); podiumMesh = null; }
   const seen = new Set();
   for (const a of fr.pads) {
     const [id, x, y, z, uses] = a;
@@ -97,7 +124,7 @@ function drawObjects(fr, dt) {
     live.add(r.id);
     let v = G.rocketViews.get(r.id);
     if (!v) {
-      v = new THREE.Mesh(rocketGeo, new THREE.MeshStandardMaterial({ color: TEAMS[r.tm].color, emissive: new THREE.Color(TEAMS[r.tm].color).multiplyScalar(0.5) }));
+      v = new THREE.Mesh(rocketGeo, new THREE.MeshStandardMaterial({ color: club(r.tm).color, emissive: new THREE.Color(club(r.tm).color).multiplyScalar(0.5) }));
       v.userData.last = [r.x, r.y, r.z]; v.userData.t = 0;
       G.world.scene.add(v); G.rocketViews.set(r.id, v);
     }
@@ -111,6 +138,7 @@ function drawObjects(fr, dt) {
   for (const [id, v] of G.rocketViews) if (!live.has(id)) { G.world.scene.remove(v); v.material.dispose(); G.rocketViews.delete(id); }
 }
 function clearObjects() {
+  if (podiumMesh) { G.world?.scene.remove(podiumMesh); podiumMesh.geometry.dispose(); podiumMesh = null; }
   for (const m of G.padViews.values()) G.world?.scene.remove(m);
   for (const v of G.rocketViews.values()) { G.world?.scene.remove(v); v.material.dispose(); }
   G.padViews.clear(); G.rocketViews.clear();
@@ -125,7 +153,7 @@ function setBeans(match) {
   if (!match) return;
   match.entrants.forEach((e, s) => {
     if (!e) { G.beans[s] = null; return; }
-    const b = makeBean(e.color, e.name, { me: s === G.seat, look: e.look, team: e.team });
+    const b = makeBean(e.color, e.name, { me: s === G.seat, look: e.look, team: e.team, number: (s % 3) + 1, accent: club(e.team).accent });
     b.onTrail = (kind, x, y, z) => G.puffs?.trail(kind, x, y, z);
     G.world.scene.add(b.root);
     G.beans[s] = b;
@@ -139,13 +167,16 @@ function ballView(k) {
 // ------------------------------------------------------------ connecting
 const myName = () => ($('t-player').value.trim() || 'Bean').slice(0, 16);
 let connectN = 0;
-function connect(kind, code = '') {
+async function connect(kind, code = '') {
   if (G.conn) G.conn.close();
   G.conn = null;
   const n = ++connectN;
   store.set('jam.name', myName());
-  G.seat = -1; G.board = null; G.mc = null; G.lastPhase = '';
+  G.seat = -1; G.board = null; G.mc = null; G.lastPhase = ''; G.lastCrown = null;
   titleMsg('Connecting...');
+  // The guest cookie has to exist before the socket opens, or the server cannot pay this browser's crowns.
+  await locker.ready;
+  if (n !== connectN) return;
   const on = (ev, d) => { if (n === connectN) handle(ev, d); };
   const offline = () => {
     if (n !== connectN) return;
@@ -202,6 +233,12 @@ function handle(ev, d) {
       G.mc.onSnapshot(d, G.board.match.arena);
       break;
     case 'e': onEvent(d); break;
+    case 'crown':
+      G.lastCrown = d;
+      locker.gained(d);
+      if (d.gained) { toast(`+1 \u{1F451} -- you have ${d.crowns}!`); setTimeout(() => sfx('crown'), 900); }
+      if (G.board?.phase === 'results') renderResults(G.board);
+      break;
     case 'err': toast(d.msg); break;
     case 'refused': leave(d.msg); break;
     case 'kicked': leave('The host removed you from the room.'); break;
@@ -221,8 +258,10 @@ function reloadOnce(proto = '?') {
 // ------------------------------------------------------------ board (lobby / match / results)
 function onBoard(b) {
   G.board = b; G.boardAt = performance.now();
-  ensureWorld(b.match?.arena ?? b.settings.arena);
+  ensureWorld(b.match?.arena ?? b.settings.arena, b.teams);
   setBeans(b.match);
+  // The clubs' colours for the scoreboard, the lobby and the results.
+  for (const t of [0, 1]) document.body.style.setProperty(t ? '--blue-team' : '--pink-team', club(t).color);
   if (b.phase !== G.lastPhase) {
     lobbyKey = '';
     if (b.phase === 'warm') {
@@ -230,12 +269,19 @@ function onBoard(b) {
       setIntensity(0.25, 0.3);
       G.cam.snap = true; G.cam.yaw = myTeam() === 1 ? Math.PI : 0; G.cam.el = 0.32; G.countShown = null;
       if (document.activeElement?.closest?.('.screen')) document.activeElement.blur();
-      banner('WARM-UP', false, 2);
+      if (!$('locker').hidden) locker.close();
+      G.lastCrown = null;
+      banner(`${club(0).emblem} ${club(0).name} v ${club(1).name} ${club(1).emblem}`, false, 2.6);
       sub(`Practice! ${Math.round(FAST ? TIMING.fast.warm : TIMING.normal.warm)} seconds, a ball in each half`, 4);
       G.world.hoops.setTeam(myTeam());
     }
     if (b.phase === 'kick') { G.countShown = null; G.cam.snap = true; G.cam.yaw = myTeam() === 1 ? Math.PI : 0; }
     if (b.phase === 'lobby') { G.mc = null; document.exitPointerLock?.(); song(null); }
+    if (b.phase === 'podium') {
+      const w = b.results?.winner;
+      banner(w < 0 ? 'A DRAW!' : `${club(w).name.toUpperCase()} WIN!`, w === myTeam(), 3.5);
+      sub('On the podium -- tackle away!', 4);
+    }
     if (b.phase === 'results') { document.exitPointerLock?.(); song(null); }
     if (b.phase === 'lobby' || b.phase === 'results') setMenu(false);
     G.lastPhase = b.phase;
@@ -264,6 +310,8 @@ function renderLobby(b) {
   $('l-head').textContent = b.solo || b.code === 'SOLO' ? (G.offline ? 'Offline practice' : 'Solo') : 'Lobby';
   $('l-code').textContent = b.code;
   for (const t of [0, 1]) {
+    const box = $(`l-team${t}`).parentElement;
+    box.style.background = club(t).light; box.querySelector('h3').textContent = `${club(t).emblem} ${club(t).name}`; box.querySelector('h3').style.color = club(t).dark;
     const ol = $(`l-team${t}`);
     ol.innerHTML = '';
     b.seats.forEach((s, i) => {
@@ -296,7 +344,7 @@ function renderLobby(b) {
     const jb = $(`l-join${t}`);
     jb.hidden = me < 0 || teamOf(me) === t || b.solo || b.code === 'SOLO';
     jb.disabled = !free || b.phase !== 'lobby';
-    jb.textContent = free ? `Join ${TEAMS[t].name}` : `${TEAMS[t].name} is full`;
+    jb.textContent = free ? `Join the ${club(t).name}` : `${club(t).name}: full`;
   }
   const ab = $('l-abil');
   ab.innerHTML = '';
@@ -329,7 +377,7 @@ function renderLobby(b) {
   const lr = $('l-results');
   if (res) {
     lr.hidden = false;
-    lr.textContent = res.winner < 0 ? `Last match: a draw, ${res.score[0]}-${res.score[1]}` : `Last match: ${TEAMS[res.winner].name} won ${res.score[res.winner]}-${res.score[1 - res.winner]}${res.mercy ? ' (mercy)' : res.ot ? ' in overtime' : ''}`;
+    lr.textContent = res.winner < 0 ? `Last match: a draw, ${res.score[0]}-${res.score[1]}` : `Last match: the ${clubOf(res.clubs?.[res.winner]).name} won ${res.score[res.winner]}-${res.score[1 - res.winner]}${res.mercy ? ' (mercy)' : res.ot ? ' in overtime' : ''}`;
   } else lr.hidden = true;
 }
 
@@ -355,9 +403,25 @@ function renderResults(b) {
     for (const k of ['goals', 'dunks', 'assists', 'steals']) { const c = document.createElement('td'); c.textContent = String(row[k]); tr.append(c); }
     tb.appendChild(tr);
   }
-  const w = res.winner, mine = myTeam();
-  $('r-head').textContent = w < 0 ? 'A draw!' : mine === w ? 'You win!' : mine >= 0 ? `${TEAMS[w].name} wins` : `${TEAMS[w].name} wins!`;
-  $('r-score').innerHTML = `<span class="t0">${res.score[0]}</span> &ndash; <span class="t1">${res.score[1]}</span>${res.mercy ? '<small>Mercy rule: four points clear</small>' : res.ot ? '<small>Won in overtime</small>' : res.buzzer ? '<small>On the buzzer!</small>' : ''}`;
+  // (A seat a bot played -- you joined mid-match -- watched; it did not play.)
+  const w = res.winner, played = res.rows.some((r) => r.seat === G.seat && r.kind === 'human'), mine = played ? myTeam() : -1;
+  $('r-head').textContent = w < 0 ? 'A draw!' : mine === w ? 'You win!' : `The ${club(w).name} win${mine >= 0 ? '' : '!'}`;
+  // The crown line: what the server said about this match's crown (only winners hear).
+  const cl = $('r-crown'), c = G.lastCrown, won = w >= 0 && mine === w;
+  cl.hidden = !won;
+  if (won) {
+    cl.textContent = G.offline ? 'Offline practice -- crowns are only won on the server.'
+      : res.early ? 'The host ended it early -- no crowns this time.'
+        : !c ? 'Paying your crown...'
+          : c.gained ? `+1 \u{1F451}  You have ${c.crowns} crown${c.crowns === 1 ? '' : 's'} -- spend them in the Locker!`
+            : c.why === 'practice' ? 'Practice (nobody on the other team) -- no crown. Turn the bots on for a real match.'
+              : c.why === 'early' ? 'The host ended it early -- no crowns this time.'
+              : c.why === 'both' ? 'You played on both teams -- no crown.'
+                : c.why === 'twice' ? 'One crown each -- your other seat already had it.'
+                : c.why === 'nobody' ? 'No crown: this browser blocks cookies, so there is nowhere to keep it. Sign in to keep crowns.'
+                  : 'The crown store is resting -- no crown this time, sorry!';
+  }
+  $('r-score').innerHTML = `<span class="t0">${res.score[0]}</span> &ndash; <span class="t1">${res.score[1]}</span>${res.forfeit ? '<small>The other side\'s host gave up</small>' : res.mercy ? '<small>Mercy rule: four points clear</small>' : res.ot ? '<small>Won in overtime</small>' : res.buzzer ? '<small>On the buzzer!</small>' : ''}`;
   const mvp = res.rows.find((r) => r.seat === res.mvp);
   $('r-mvp').hidden = !mvp;
   if (mvp) $('r-mvp').textContent = `⭐ MVP: ${mvp.name} -- ${mvp.goals} pt${mvp.goals === 1 ? '' : 's'}${mvp.dunks ? `, ${mvp.dunks} dunk${mvp.dunks === 1 ? '' : 's'}` : ''}${mvp.assists ? `, ${mvp.assists} assist${mvp.assists === 1 ? '' : 's'}` : ''}${mvp.steals ? `, ${mvp.steals} steal${mvp.steals === 1 ? '' : 's'}` : ''}`;
@@ -422,6 +486,11 @@ function onEvent(e) {
       if (e.hit.includes(G.seat)) toast(`${nameOf(e.own)}'s Confetti Crash got you!`);
       else if (e.own === G.seat && e.hit.length) toast(e.pops ? 'Confetti Crash! Ball loose!' : `Confetti Crash! ${e.hit.length} flattened`);
       break;
+    case 'emote': {
+      G.beans[e.seat]?.emote?.(e.e, EMOTES[e.e]?.icon);
+      if (e.seat === G.seat) sfx('select');
+      break;
+    }
     case 'noRoom': if (e.seat === G.seat) toast('No room for a Bounce Pad there -- your Hype is kept'); break;
     case 'bigHit':
       if (e.victim === G.seat) toast(`Flattened by ${nameOf(e.big)}, the Big Bean!`);
@@ -488,7 +557,7 @@ function loop(now) {
       fr.beans.forEach((s, i) => {
         const m = G.beans[i];
         if (!m || !s) return;
-        const g = G.C.groundBelow(s.x, s.y + 0.3, s.z, fr.tObs, 14);
+        const g = (fr.C || G.C).groundBelow(s.x, s.y + 0.3, s.z, fr.tObs, 14);
         m.update(s, dt, now / 1000, g ? g.y : null);
         m.setTag(!window.__jam.noTags);
       });
@@ -524,6 +593,12 @@ function loop(now) {
 
 function followCam(fr, dt, look) {
   const c = G.cam;
+  // The podium: one shot of it from the far end, everyone in frame.
+  if (G.board?.phase === 'podium') {
+    camera.position.set(0, 6.5, 10); camera.lookAt(0, PODIUM.top + 0.8, -2);
+    G.world.sun.follow(0, 0, -2); c.snap = true;
+    return;
+  }
   c.yaw += look.yaw;
   c.el = Math.max(-0.15, Math.min(1.2, c.el + look.pitch));
   let s = fr.me;
@@ -713,8 +788,13 @@ $('m-skip').onclick = () => { G.conn?.send('cmd', { c: 'skip' }); setMenu(false)
 $('m-leave').onclick = () => { setMenu(false); leave(); };
 const playingNow = () => PLAYING.has(G.board?.phase);
 input.onPress((k) => {
-  if (k === 'menu' && playingNow()) setMenu(!G.menu);
+  if (k === 'menu' && playingNow() && $('locker').hidden) setMenu(!G.menu);
   if (k === 'cam' && playingNow()) { G.ballCam = !G.ballCam; sfx('select'); }
+  const em = /^emote(\d)$/.exec(k);
+  if (em && playingNow() && !G.menu) G.conn?.send('cmd', { c: 'emote', e: +em[1] });
+  // The d-pad emotes in play (in a menu it moves the focus). Only the d-pad: a pushed stick also says 'up'...
+  const dp = ['dpad-up', 'dpad-right', 'dpad-down', 'dpad-left'].indexOf(k);
+  if (dp >= 0) { if (playingNow() && !G.menu && !menuRoot()) G.conn?.send('cmd', { c: 'emote', e: dp + 1 }); return; }
   const root = menuRoot();
   if (!root) return;
   if (k === 'up' || k === 'down' || k === 'left' || k === 'right') padStep(root, k);
@@ -724,13 +804,15 @@ input.onPress((k) => {
     else padStep(root, 'down');
   } else if (k === 'pad-b') goBack();
 });
-addEventListener('keydown', (e) => { if (e.code === 'Escape' && !$('results').hidden) { e.preventDefault(); goBack(); } });
+addEventListener('keydown', (e) => { if (e.code === 'Escape' && !$('results').hidden && $('locker').hidden) { e.preventDefault(); goBack(); } });
 function goBack() {
-  if (G.menu && !$('hud').hidden) setMenu(false);
+  if (!$('locker').hidden) locker.close();
+  else if (G.menu && !$('hud').hidden) setMenu(false);
   else if (!$('results').hidden) $('r-lobby').click();
   // The title and the lobby have no Back: Leave is a button, never a stray B (a host leaving ends the room).
 }
 function menuRoot() {
+  if (!$('locker').hidden) return $('locker');
   if (G.menu && !$('hud').hidden) return $('h-menu-pane');
   if (!$('hud').hidden) return null;
   return SCREENS.map($).find((el) => !el.hidden) || null;

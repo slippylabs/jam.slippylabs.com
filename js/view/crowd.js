@@ -11,7 +11,8 @@ const PINK = ['#ff5fa2', '#ff86bb', '#ffc2dc', '#e8478d'];
 const BLUE = ['#3fb7ff', '#73cbff', '#bfe6ff', '#279de6'];
 const MIX = ['#ffe066', '#6ff0c4', '#c6a0ff', '#ff9f5a', '#ffffff'];
 
-export function buildCrowd(scene, arena) {
+export function buildCrowd(scene, arena, clubs = null) {
+  const PAL = clubs ? clubs.map((c) => [c.color, c.light, c.walk || c.light, c.dark]) : [PINK, BLUE];
   const W = arena.bounds;
   const standMat = new THREE.MeshLambertMaterial({ color: '#cdb8f0' });
   const stands = new THREE.Group();
@@ -42,7 +43,7 @@ export function buildCrowd(scene, arena) {
     phase[i] = (i * 0.618) % 1 * Math.PI * 2;
     q.setFromAxisAngle(UP, yaw); p.set(x, y + 0.35, z);
     body.setMatrixAt(i, m.compose(p, q, s));
-    const pal = (i * 7) % 5 === 0 ? MIX : half === 0 ? PINK : BLUE;
+    const pal = (i * 7) % 5 === 0 ? MIX : PAL[half];
     body.setColorAt(i, c.set(pal[(i * 13) % pal.length]));
   });
   body.instanceMatrix.needsUpdate = true; body.instanceColor.needsUpdate = true;
@@ -53,7 +54,7 @@ export function buildCrowd(scene, arena) {
   for (const pr of arena.prims) {
     if (pr.tag !== 'statue') continue;
     const g = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({ color: pr.color, roughness: 0.25, metalness: 0.05 });
+    const mat = new THREE.MeshStandardMaterial({ color: clubs ? clubs[pr.rest.z < 0 ? 0 : 1].color : pr.color, roughness: 0.25, metalness: 0.05 });
     const b = new THREE.Mesh(new THREE.CapsuleGeometry(1.15, 2.2, 8, 20), mat);
     b.position.y = 0.4;
     g.add(b);

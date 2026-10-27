@@ -2,10 +2,11 @@
 // server (prices, what a look may hold) and the browser (names, the locker,
 // how a bean wears it). Imports nothing.
 //
-// A look is { skin, hat, face, trail }, each an item id or null. Your bean's
-// colour is your seat's and always free; a skin paints over it.
+// A look is { skin, hat, face, trail }, each an item id or null. Bean Jam sells
+// no skins (Tumble Rush's do): in a match the club kit is the outfit, so a
+// skin could never be seen. The slot stays in a look, always null.
 
-export const SLOTS = ['skin', 'hat', 'face', 'trail'];
+export const SLOTS = ['hat', 'face', 'trail'];
 export const SLOT_NAMES = { skin: 'Skins', hat: 'Hats', face: 'Faces', trail: 'Trails' };
 
 export const ITEMS = [
@@ -19,11 +20,6 @@ export const ITEMS = [
   { id: 'face.smug', slot: 'face', name: 'Smug', price: 1 },
   { id: 'face.shades', slot: 'face', name: 'Shades', price: 2 },
   { id: 'face.stars', slot: 'face', name: 'Starry eyes', price: 2 },
-  { id: 'skin.stripes', slot: 'skin', name: 'Candy stripes', price: 2 },
-  { id: 'skin.spots', slot: 'skin', name: 'Polka dots', price: 2 },
-  { id: 'skin.sunset', slot: 'skin', name: 'Sunset fade', price: 3 },
-  { id: 'skin.galaxy', slot: 'skin', name: 'Galaxy', price: 4 },
-  { id: 'skin.gold', slot: 'skin', name: 'Solid gold', price: 5 },
   { id: 'trail.bubbles', slot: 'trail', name: 'Bubbles', price: 2 },
   { id: 'trail.sparkles', slot: 'trail', name: 'Sparkles', price: 3 },
   { id: 'trail.hearts', slot: 'trail', name: 'Hearts', price: 3 },

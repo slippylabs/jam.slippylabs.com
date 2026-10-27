@@ -26,11 +26,11 @@
 // launched at the thrower's clock and fast-forwarded to now, so it flies on
 // the thrower's screen exactly as it does here.
 
-import { SEATS, TEAM_SIZE, DT, TIMING, TEAMS, COLORS, BOT_NAMES, EV, ST, BALL, MATCH, PHYS, HYPE, ABILITY, ABILITIES, BIG, PADS, ROCKET, teamOf } from './rules.js';
+import { SEATS, TEAM_SIZE, DT, TIMING, BOT_NAMES, BTN, EV, ST, BALL, MATCH, PHYS, HYPE, ABILITY, ABILITIES, BIG, PADS, ROCKET, CLUBS, clubOf, EMOTES, EMOTE_CD, PODIUM, teamOf } from './rules.js';
 import { rand, seedOf, shuffle } from './rng.js';
 import { getArena, ARENA_IDS } from './arenas/index.js';
 import { newBean, stepBean, cleanInput, maskInput, separate, pack, NO_INPUT, tackleTarget, tackleHit, placeAt, knock, scaleOf } from './physics.js';
-import { throwPad, padPrim, launchRocket, stepRocket, blastVictims } from './hype.js';
+import { throwPad, padPrim, podiumPrim, launchRocket, stepRocket, blastVictims } from './hype.js';
 import { BST, SH, newBall, placeBall, stepBall, packBall, holdBall, launchShot, launchPass, popBall, dunkHoop, inReach, handPoint, grabPoint } from './ball.js';
 import { botInput, newBotMem } from './bots.js';
 import { cleanLook, botLook, EMPTY_LOOK } from './cosmetics.js';
@@ -42,8 +42,8 @@ const cleanName = (n) => String(n ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '')
 /** What other browsers need to draw a bean (the full record goes only to its own browser). */
 const LITE = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'f', 'st', 'tt', 'g', 'ev', 'sg', 'hb', 'ch', 'tk', 'dj', 'tm', 'bg', 'hy', 'ab'];
 /** The phases a match is live in (beans move, snapshots flow). */
-const LIVE = new Set(['warm', 'kick', 'play', 'goal', 'buzzer', 'results']);
-const PLAYING = new Set(['warm', 'kick', 'play', 'goal', 'buzzer']);
+const LIVE = new Set(['warm', 'kick', 'play', 'goal', 'buzzer', 'podium', 'results']);
+const PLAYING = new Set(['warm', 'kick', 'play', 'goal', 'buzzer', 'podium']);
 
 export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false, test = false } = {}) {
   const T = fast ? TIMING.fast : TIMING.normal;
@@ -52,11 +52,15 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     t: 0, pt: 0, ver: 1, phase: 'lobby',
     settings: { bots: true, arena: ARENA_IDS[0] },
     seats: [], host: -1,
-    match: null, results: null, matchN: 0, events: [],
+    match: null, results: null, matchN: 0, events: [], clubs: null,
   };
   for (let s = 0; s < SEATS; s++) r.seats.push({ kind: 'empty', pid: null, name: '', connected: false, look: EMPTY_LOOK, ab: ABILITY.BIG });
 
   const bump = () => { r.ver++; };
+  /** The next match's two clubs (v1.2): drawn from the room's stream, never the same club twice. */
+  function drawClubs() { const a = Math.floor(rand(r) * CLUBS.length); let b = Math.floor(rand(r) * (CLUBS.length - 1)); if (b >= a) b++; r.clubs = [CLUBS[a].id, CLUBS[b].id]; }
+  drawClubs();
+  const kit = (s) => clubOf(r.clubs[teamOf(s)]).shades[s % TEAM_SIZE];
   const brnd = () => rand(r.br);
   const setPhase = (p) => { r.phase = p; r.pt = 0; bump(); };
   const humansOn = (t) => r.seats.filter((x, s) => x.kind === 'human' && teamOf(s) === t).length;
@@ -116,11 +120,12 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     let nb = 0;
     for (let s = 0; s < SEATS; s++) {
       const x = r.seats[s];
-      if (x.kind === 'human' && x.connected) entrants[s] = { kind: 'human', name: x.name, color: COLORS[s], team: teamOf(s), look: x.look, ab: x.ab || ABILITY.BIG };
+      // (The club kit is the outfit: a locker skin is not worn in a match; hats, faces and trails are.)
+      if (x.kind === 'human' && x.connected) entrants[s] = { kind: 'human', name: x.name, color: kit(s), team: teamOf(s), look: { ...x.look, skin: null }, ab: x.ab || ABILITY.BIG };
       else if (r.settings.bots) {
         // A bot picks an ability the way the high-rank meta did: mostly Big Bean, then Confetti Crash.
         const u = rand(r), ab = u < 0.45 ? ABILITY.BIG : u < 0.75 ? ABILITY.ROCKET : ABILITY.PAD;
-        entrants[s] = { kind: 'bot', name: botNames[nb++ % botNames.length], color: COLORS[s], team: teamOf(s), look: botLook(() => rand(r)), ab };
+        entrants[s] = { kind: 'bot', name: botNames[nb++ % botNames.length], color: kit(s), team: teamOf(s), look: { ...botLook(() => rand(r)), skin: null }, ab };
       }
     }
     const beans = new Array(SEATS).fill(null), mem = new Array(SEATS).fill(null);
@@ -133,7 +138,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     r.match = {
       n: r.matchN, arena: C.id, C, entrants, beans, mem,
       q: new Array(SEATS).fill(null).map(() => []), ack: new Array(SEATS).fill(0), lastSeq: new Array(SEATS).fill(0), lastIn: new Array(SEATS).fill(null),
-      pads: [], padPrims: [], Cx: C, rockets: [], objN: 0,
+      pads: [], padPrims: [], Cx: C, rockets: [], objN: 0, podium: false, clubs: r.clubs.slice(), emoteAt: new Array(SEATS).fill(-9),
       balls: [], hist: [], score: [0, 0], clock: MATCH.clock, ot: 0, goAt: 0, lastMinute: false,
       lastPass: null, last: null, respawn: [], mercy: false, buzzerBeat: false,
       stats: entrants.map(() => ({ goals: 0, dunks: 0, assists: 0, steals: 0, passes: 0, shots: 0 })),
@@ -175,8 +180,16 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
   function stat(s, k) { if (s >= 0 && r.match.stats[s] && r.phase !== 'warm') r.match.stats[s][k]++; }
   /** Hype for playing well (the room's call: it arrives in your snapshot). */
   function hype(s, n) { const b = s >= 0 ? r.match?.beans[s] : null; if (b && b.bg <= 0 && r.phase !== 'warm') b.hy = Math.min(HYPE.max, b.hy + n); }   // (none while big)
+  /** Seat s plays emote e (v1.2), at most one every EMOTE_CD seconds. */
+  function emote(s, e) {
+    const M = r.match;
+    if (!EMOTES[e] || r.t - M.emoteAt[s] < EMOTE_CD) return false;
+    M.emoteAt[s] = r.t;
+    r.events.push({ ev: 'emote', seat: s, e });
+    return true;
+  }
   /** The thrown pads changed: the arena the beans and the ball move in changes with them. */
-  function padsChanged() { const M = r.match; M.padPrims = M.pads.map(padPrim); M.Cx = M.C.with(M.padPrims); }
+  function padsChanged() { const M = r.match; M.padPrims = M.pads.map(padPrim); if (M.podium) M.padPrims.push(podiumPrim()); M.Cx = M.C.with(M.padPrims); }
   /** Knock bean k flat, away from (x, z): a carrier's ball pops loose. Who did it gets the steal. */
   function flatten(k, x, z, hx, up, by) {
     const M = r.match, c = M.beans[k];
@@ -213,6 +226,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     const dist = by >= 0 && kind !== 'dunk' && (B.sh & SH.SHOT) ? +Math.hypot(B.sx - H.x, B.sz - H.z).toFixed(1) : 0;
     const buzzer = r.phase === 'buzzer';
     if (buzzer) M.buzzerBeat = true;
+    if (scorer >= 0 && M.entrants[scorer]?.kind === 'bot' && brnd() < 0.5) emote(scorer, 2);
     r.events.push({ ev: 'goal', team, scorer, by, assist, kind, perfect: !!(B.sh & SH.PERFECT) || kind === 'dunk', dist, score: M.score.slice(), buzzer, ot: !!M.ot });
     setPhase('goal');
   }
@@ -335,6 +349,8 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       if (!b) continue;
       if (e.kind === 'bot') {
         view.seat = s;
+        // On the podium a bot just hops about (it would run back to its position, off the disc).
+        if (r.phase === 'podium') { stepOne(s, b, cleanInput({ b: brnd() < 0.04 ? BTN.JUMP : 0, a: b.f })); continue; }
         stepOne(s, b, cleanInput(botInput(b, M.Cx, M.mem[s], brnd, view)));
         continue;
       }
@@ -428,15 +444,33 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     if (M.balls.some((B) => B.st === BST.DEAD)) kickoff(); else setPhase('play');
   }
 
-  function finishMatch() {
+  /** The match is over: results, crowns (the server, from matchOver), then the podium (unless cut short). */
+  function finishMatch(early = false) {
     const M = r.match;
     const winner = M.score[0] > M.score[1] ? 0 : M.score[1] > M.score[0] ? 1 : -1;
     const rows = M.entrants.map((e, s) => (e ? { seat: s, team: teamOf(s), name: e.name, kind: e.kind, color: e.color, ...M.stats[s] } : null)).filter(Boolean)
       .sort((a, b) => (a.team - b.team) || (b.goals - a.goals) || (b.dunks - a.dunks) || (b.assists - a.assists) || (a.seat - b.seat));
     const mvp = rows.slice().sort((a, b) => (b.team === winner) - (a.team === winner) || (b.goals - a.goals) || (b.dunks - a.dunks) || (b.assists - a.assists) || (b.steals - a.steals) || (a.seat - b.seat))[0];
-    r.results = { n: M.n, score: M.score.slice(), winner, mercy: M.mercy, ot: !!M.ot, buzzer: M.buzzerBeat, mvp: mvp ? mvp.seat : -1, rows };
-    r.events.push({ ev: 'matchOver', winner, score: M.score.slice(), mercy: M.mercy, ot: !!M.ot, humans: M.entrants.map((e, s) => (e && e.kind === 'human' ? s : -1)).filter((s) => s >= 0) });
-    setPhase('results');
+    r.results = { n: M.n, score: M.score.slice(), winner, mercy: M.mercy, ot: !!M.ot, buzzer: M.buzzerBeat, forfeit: !!M.forfeit, mvp: mvp ? mvp.seat : -1, rows, early, clubs: M.clubs.slice() };
+    // Who played: a crown needs a real match -- both teams on the pitch (bots count), not ended early by the host.
+    const sides = [0, 1].map((t) => M.entrants.some((e, s) => e && teamOf(s) === t));
+    r.events.push({ ev: 'matchOver', n: M.n, winner, score: M.score.slice(), mercy: M.mercy, ot: !!M.ot, early, contested: sides[0] && sides[1], humans: M.entrants.map((e, s) => (e && e.kind === 'human' ? s : -1)).filter((s) => s >= 0) });
+    if (early) { setPhase('results'); return; }
+    // The podium: the winners on the disc, everyone else round it, all free to move (and tackle). No ball.
+    M.podium = true; M.pads = []; M.rockets = []; M.balls = []; M.hist = [];
+    padsChanged();
+    // Winners in a ring on the disc; everyone else in a row in front of it (toward the camera, clear of the
+    // turning discs at (+-6, 0)).
+    const top = winner < 0 ? [0, 1] : [winner];
+    const upS = [], downS = [];
+    M.beans.forEach((b, s) => { if (b) (top.includes(teamOf(s)) ? upS : downS).push(s); });
+    upS.forEach((s, i) => {
+      const a = (i / upS.length) * Math.PI * 2, rad = PODIUM.r * 0.55;
+      Object.assign(M.beans[s], { x: Math.sin(a) * rad, y: PODIUM.top + 0.05, z: -2 + Math.cos(a) * rad });
+    });
+    downS.forEach((s, i) => Object.assign(M.beans[s], { x: (i - (downS.length - 1) / 2) * 1.8, y: 0.05, z: -2 + PODIUM.r + 1.6 }));
+    for (const b of M.beans) if (b) Object.assign(b, { vx: 0, vy: 0, vz: 0, f: 0, st: ST.RUN, hb: 0, bg: 0, tk: 0, ca: 0, ch: 0, ev: EV.SPAWN });
+    setPhase('podium');
   }
 
   function step(dt = DT) {
@@ -446,7 +480,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       stepLive();
       // Nobody left to play for: the match ends (a dropped human's seat is held for the host's grace first).
       const anyHuman = M.entrants.some((e, s) => e && e.kind === 'human' && r.seats[s].kind === 'human');
-      if (!anyHuman && M.hadHuman) return finishMatch();
+      if (!anyHuman && M.hadHuman) return finishMatch(true);
     }
     switch (r.phase) {
       case 'warm':
@@ -479,8 +513,13 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
           else kickoff();
         }
         break;
+      case 'podium':
+        // Bots celebrate (or sulk) with an emote now and then.
+        M.beans.forEach((b, s) => { if (b && M.entrants[s].kind === 'bot' && brnd() < 0.012) emote(s, r.results.winner === teamOf(s) ? (brnd() < 0.5 ? 2 : 1) : 4); });
+        if (r.pt >= T.podium - 1e-6) setPhase('results');
+        break;
       case 'results':
-        if (r.pt >= T.results - 1e-6) { r.match = null; setPhase('lobby'); }
+        if (r.pt >= T.results - 1e-6) { r.match = null; drawClubs(); setPhase('lobby'); }
         break;
       default:
     }
@@ -528,8 +567,14 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
         kickoff(); return null;
       case 'end':
         if (!isHost) return 'Only the host can end the match';
-        if (!PLAYING.has(r.phase)) return 'No match to end';
-        finishMatch(); return null;
+        if (!PLAYING.has(r.phase) || r.phase === 'podium') return 'No match to end';
+        // A host behind on the scoreboard forfeits: the leaders' win stands (and is paid). Level or ahead,
+        // it is called off -- no crowns -- so ending can neither steal a win nor farm one.
+        if (M && r.phase !== 'warm' && M.score[teamOf(s)] < M.score[1 - teamOf(s)]) { M.forfeit = true; finishMatch(false); return null; }
+        finishMatch(true); return null;
+      case 'emote':
+        if (!M || !M.beans[s] || M.entrants[s]?.kind !== 'human' || !PLAYING.has(r.phase)) return 'No';
+        return emote(s, Number(cmd.e)) ? null : 'Not so fast';
       case 'kick': {
         if (!isHost) return 'Only the host can do that';
         const k = Number(cmd.seat);
@@ -579,8 +624,8 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     return {
       code: r.code, phase: r.phase, t: +r.t.toFixed(3), pt: +r.pt.toFixed(3), ver: r.ver, host: r.host,
       settings: { ...r.settings }, solo: r.solo, test: r.test,
-      teams: TEAMS.map((x) => ({ name: x.name, color: x.color, dark: x.dark })),
-      seats: r.seats.map((x, s) => ({ kind: x.kind, name: x.name, color: COLORS[s], team: teamOf(s), connected: x.connected, look: x.look, ab: x.ab })),
+      teams: (M ? M.clubs : r.clubs).map((id) => { const c = clubOf(id); return { id: c.id, name: c.name, color: c.main, dark: c.dark, light: c.light, walk: c.walk, accent: c.accent, emblem: c.emblem }; }),
+      seats: r.seats.map((x, s) => ({ kind: x.kind, name: x.name, color: kit(s), team: teamOf(s), connected: x.connected, look: x.look, ab: x.ab })),
       abilities: ABILITIES.filter(Boolean),
       match: M ? {
         n: M.n, arena: M.arena, score: M.score.slice(), clock: +M.clock.toFixed(2), ot: M.ot, goAt: M.goAt,
@@ -600,7 +645,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     return {
       // Your own bean in full only if it IS yours: a seat a bot is playing (you joined mid-match) is spectating.
       n: M.n, t: +r.t.toFixed(4), ph: r.phase, b, me: seat >= 0 && M.beans[seat] && M.entrants[seat]?.kind === 'human' ? pack(M.beans[seat]) : null, ack: seat >= 0 ? M.ack[seat] : 0,
-      balls: shared.balls, sc: M.score.slice(), clk: +M.clock.toFixed(2), ot: M.ot, goAt: M.goAt, pads: shared.pads, rk: shared.rk,
+      pod: M.podium ? 1 : 0, balls: shared.balls, sc: M.score.slice(), clk: +M.clock.toFixed(2), ot: M.ot, goAt: M.goAt, pads: shared.pads, rk: shared.rk,
     };
   }
   /** After a snapshot round: the event bits it carried are spent. */

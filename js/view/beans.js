@@ -23,7 +23,7 @@ const pupilMat = new THREE.MeshBasicMaterial({ color: '#1b1030' });
 const blobMat = new THREE.MeshBasicMaterial({ color: '#2a1030', transparent: true, opacity: 0.28, depthWrite: false });
 const blobGeo = new THREE.CircleGeometry(0.5, 20);
 
-export function makeBean(color, name, { me = false, look = null, team = -1 } = {}) {
+export function makeBean(color, name, { me = false, look = null, team = -1, number = 0, accent = '#ffffff' } = {}) {
   const c = new THREE.Color(color);
   const mat = skinMaterial(color, look?.skin || null);
   const dark = new THREE.MeshStandardMaterial({ color: c.clone().multiplyScalar(0.55), roughness: 0.5 });
@@ -47,12 +47,23 @@ export function makeBean(color, name, { me = false, look = null, team = -1 } = {
   squash.add(face);
   const worn = dress({ squash, face, eyes, bodyMat: mat }, look);
   // A team band round the middle: white on Pink, white on Blue -- the body colour is the team's shade.
-  let band = null;
+  // The club kit: a band round the middle in the club's accent colour, and the jersey number on the back.
+  let band = null, jersey = null;
   if (team >= 0) {
-    band = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.05, 6, 24), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 }));
+    band = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.05, 6, 24), new THREE.MeshStandardMaterial({ color: accent, roughness: 0.5 }));
     band.rotation.x = Math.PI / 2; band.position.y = -0.2;
     squash.add(band);
+    if (number) {
+      jersey = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), new THREE.MeshBasicMaterial({ map: textTexture(String(number), { w: 64, h: 64, fg: accent, font: '900 54px system-ui, sans-serif' }), transparent: true }));
+      jersey.position.set(0, 0.08, -0.445); jersey.rotation.y = Math.PI;
+      squash.add(jersey);
+    }
   }
+  // An emote: a pose for a moment and its icon in a bubble over the head.
+  const bubble = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false }));
+  bubble.scale.set(0.8, 0.8, 1); bubble.position.y = 3.0; bubble.visible = false; bubble.renderOrder = 11;
+  root.add(bubble);
+  let emoT = 0, emoK = 0;
   const arms = [-1, 1].map((sx) => {
     const pivot = new THREE.Group();
     pivot.position.set(sx * 0.42, 0.05, 0);
@@ -126,6 +137,9 @@ export function makeBean(color, name, { me = false, look = null, team = -1 } = {
     if (flip > 0) { flip = Math.max(0, flip - dt / 0.42); rx += (1 - flip) * Math.PI * 2 * (flip > 0 ? 1 : 0); }
     if (wind) rx -= 0.3 * wind;
     callT = Math.max(0, callT - dt);
+    emoT = Math.max(0, emoT - dt);
+    bubble.visible = emoT > 0;
+    if (emoT > 0) bubble.position.y = 2.9 + Math.sin(now * 5) * 0.08;
     if (reel) { rz += Math.sin(now * 28) * 0.28 * reel; rx -= 0.25 * reel; }
     if (st === ST.DIVE) { flat += (1 - flat) * (1 - Math.exp(-dt * 14)); spinA = 0; }
     else if (st === ST.TUMBLE) {
@@ -139,7 +153,15 @@ export function makeBean(color, name, { me = false, look = null, team = -1 } = {
     // Limbs.
     phase += dt * (s.g ? hs * 2.1 : 9);
     const swing = s.g && st === ST.RUN ? Math.min(1, hs / 5) : 0;
-    if (holding) {
+    if (emoT > 0 && st === ST.RUN && !holding) {
+      // 1 Basketball: spin an imaginary ball on a finger; 2 Cheer: both arms up, bouncing;
+      // 3 Self High Five: clap overhead; 4 Warm Up: arm circles and squats.
+      const w = now * 10;
+      if (emoK === 1) { arms[0].rotation.set(0, 0, -2.9); arms[1].rotation.set(0, 0, 0.4 + Math.sin(w) * 0.2); squash.position.y = 0; }
+      else if (emoK === 2) { arms[0].rotation.set(0, 0, -2.5 + Math.sin(w) * 0.4); arms[1].rotation.set(0, 0, 2.5 - Math.sin(w) * 0.4); squash.position.y = Math.abs(Math.sin(w * 0.6)) * 0.3; }
+      else if (emoK === 3) { const c = Math.abs(Math.sin(w * 0.8)); arms[0].rotation.set(0, 0, -2.3 - c * 0.6); arms[1].rotation.set(0, 0, 2.3 + c * 0.6); squash.position.y = 0; }
+      else { arms[0].rotation.set(w * 0.5, 0, -1.4); arms[1].rotation.set(w * 0.5, 0, 1.4); squash.position.y = -Math.abs(Math.sin(w * 0.4)) * 0.2; }
+    } else if (holding) {
       // The ball overhead in both hands, pulled back as the shot charges.
       arms[0].rotation.set(-0.4 * wind, 0, -2.75); arms[1].rotation.set(-0.4 * wind, 0, 2.75);
       squash.position.y = 0;
@@ -172,8 +194,13 @@ export function makeBean(color, name, { me = false, look = null, team = -1 } = {
   const api = {
     root, update, onTrail: null,
     call() { callT = 1.2; },
+    get emoting() { return emoT > 0; },
+    emote(k, icon) {
+      emoT = 1.8; emoK = k;
+      if (icon) { bubble.material.map?.dispose(); bubble.material.map = textTexture(icon, { w: 96, h: 96, font: '64px system-ui, sans-serif', stroke: null }); bubble.material.needsUpdate = true; }
+    },
     setTag(on) { tag.visible = on; },
-    dispose() { if (band) { band.geometry.dispose(); band.material.dispose(); } mat.map?.dispose(); mat.dispose(); dark.dispose(); worn.dispose(); tag.material.map.dispose(); tag.material.dispose(); },
+    dispose() { if (band) { band.geometry.dispose(); band.material.dispose(); } if (jersey) { jersey.geometry.dispose(); jersey.material.map.dispose(); jersey.material.dispose(); } bubble.material.map?.dispose(); bubble.material.dispose(); mat.map?.dispose(); mat.dispose(); dark.dispose(); worn.dispose(); tag.material.map.dispose(); tag.material.dispose(); },
   };
   return api;
 }

@@ -35,7 +35,7 @@ export function connectOnline({ code = '', name = '', on, solo = false }) {
   socket.on('connect_error', (e) => fire('net', { up: false, why: e?.message || 'unreachable' }));
   socket.on('disconnect', (why) => { st.up = false; fire('net', { up: false, why }); });
   socket.on('you', (d) => { st.code = d.code; store.set(tokenKey(d.code), d.token); fire('you', d); });
-  for (const ev of ['b', 's', 'e', 'err', 'refused', 'kicked', 'replaced', 'reload']) socket.on(ev, (d) => fire(ev, d));
+  for (const ev of ['b', 's', 'e', 'err', 'refused', 'kicked', 'replaced', 'reload', 'crown']) socket.on(ev, (d) => fire(ev, d));
   socket.on('po', (t) => { const r = performance.now() - t; st.rtt = st.rtt ? st.rtt * 0.8 + r * 0.2 : r; });
   const ping = setInterval(() => { if (st.up) socket.emit('pi', performance.now()); }, 2000);
   return {

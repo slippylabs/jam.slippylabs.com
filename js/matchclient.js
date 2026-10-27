@@ -23,7 +23,7 @@ import { BST, unpackBall, stepBall, launchShot, launchPass, handPoint } from './
 import { DT, ST } from './shared/rules.js';
 import { LITE } from './shared/room.js';
 import { getArena } from './shared/arenas/index.js';
-import { padPrim } from './shared/hype.js';
+import { padPrim, podiumPrim } from './shared/hype.js';
 import { wrap } from './shared/geom.js';
 
 const INTERP = 0.11;
@@ -52,12 +52,18 @@ export function createMatchClient({ seat, send, sample, onOwnEvents = () => {} }
     if (m.n !== n) reset(m);
     C = getArena(arenaId);
     // The thrown Bounce Pads: the arena my bean and the ball move in has them in it, as the room's does.
-    const pk = (m.pads || []).map((a) => `${a[0]}:${a[1]}:${a[2]}:${a[3]}`).join('|');     // (not `uses`: a bounce changes no shape)
-    if (pk !== padKey || !Cx) { padKey = pk; Cx = C.with((m.pads || []).map((a) => padPrim({ id: a[0], x: a[1], y: a[2], z: a[3] }))); }
+    // (Not `uses` in the key: a bounce changes no shape. The podium joins the pads after the final whistle.)
+    const pk = (m.pads || []).map((a) => `${a[0]}:${a[1]}:${a[2]}:${a[3]}`).join('|') + (m.pod ? '|pod' : '');
+    if (pk !== padKey || !Cx) {
+      padKey = pk;
+      const extra = (m.pads || []).map((a) => padPrim({ id: a[0], x: a[1], y: a[2], z: a[3] }));
+      if (m.pod) extra.push(podiumPrim());
+      Cx = C.with(extra);
+    }
     stats.snaps++;
     snaps.push({ s: m, at: performance.now() / 1000 });
     if (snaps.length > 30) snaps.shift();
-    live = m.ph !== 'results';
+    live = m.ph !== 'results';      // (the podium is live: you can still move and tackle there)
     abilityOk = m.ph === 'play' || m.ph === 'buzzer';
     goAt = m.goAt || 0;
     // The balls: a fresh record for each.
