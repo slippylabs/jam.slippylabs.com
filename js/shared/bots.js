@@ -14,7 +14,7 @@
 //   loose      the two nearest run to where it will come down and grab it;
 //              the third holds back between the ball and our hoop
 
-import { BTN, SHOT, BALL, DT, HYPE, ABILITY, ST } from './rules.js';
+import { BTN, SHOT, BALL, DT, HYPE, ABILITY, ST, BOT_LEVELS } from './rules.js';
 import { wrap } from './geom.js';
 import { BST, idealShot, handPoint, grabPoint, stepBall } from './ball.js';
 
@@ -23,11 +23,12 @@ const { hypot, atan2, sin, cos, max, min, abs } = Math;
 /** Switches the oracles flip to prove they would notice (tools/match_check.mjs, bot_check.mjs). Never changed in play. */
 export const BOT_TUNING = { grab: true, antiClump: true };
 
-export function newBotMem(rnd) {
-  const skill = 0.45 + rnd() * 0.4;
+export function newBotMem(rnd, level = 'normal') {
+  const L = BOT_LEVELS[level] || BOT_LEVELS.normal;
+  const skill = L.skill[0] + rnd() * (L.skill[1] - L.skill[0]);
   return {
-    skill,
-    react: 0.12 + (1 - skill) * 0.25,   // seconds between seeing something and acting on it
+    skill, L,
+    react: L.react + (1 - skill) * 0.15,   // seconds between seeing something and acting on it
     dec: 0, prev: 0, plan: null, chargeTo: 0, aim: 0, abT: 0,
     tx: 0, tz: 0, stuckT: 0, jumpT: 0, grabT: 0, wait: 0, tapT: 0,
     shooty: 0.55 + rnd() * 0.35, side: rnd() < 0.5 ? -1 : 1,
@@ -182,7 +183,8 @@ export function botInput(b, C, mem, rnd, view) {
         // Press: run at where the carrier is going, tackle in reach.
         tx = carrier.x + carrier.vx * 0.25; tz = carrier.z + carrier.vz * 0.25;
         const d = dist2(b, carrier);
-        if (d < 1.7 && b.sc <= 0 && rnd() < 0.35 + mem.skill * 0.4) { press(BTN.TACKLE); }
+        // A chance a second, not a sure thing a tick (in reach, every tick was 35-75%: an instant tackle).
+        if (d < 1.7 && b.sc <= 0 && rnd() < mem.L.tackle * DT) { press(BTN.TACKLE); }
       } else if (crank === 1) {
         // Mark: stand between the carrier and our hoop.
         const k = 0.35;
@@ -236,6 +238,8 @@ export function botInput(b, C, mem, rnd, view) {
         : theirs && theirs.bg <= 0 && dist2(theirs, b) < 22 && off < 1.0;
     if (use && rnd() < 0.5) { press(BTN.ABILITY); mem.abT = 1; }
   }
+  // The level's pace (Easy and Normal bots jog), then round a hammer (Hammer Time).
+  x *= mem.L.pace; z *= mem.L.pace;
   // Round a hammer (Hammer Time), toward wherever this bot is heading.
   if (b.hb) { mem.gx = H.x; mem.gz = H.z; }
   [x, z] = skirt(b, C, x, z, mem.gx ?? x, mem.gz ?? z);

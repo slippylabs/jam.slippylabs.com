@@ -7,7 +7,7 @@
 //   node tools/tackle_check.mjs
 
 import { check, control, done, testRoom, BTN } from './lib.mjs';
-import { PHYS, ST } from '../js/shared/rules.js';
+import { PHYS, ST, EV } from '../js/shared/rules.js';
 import { BST } from '../js/shared/ball.js';
 
 console.log('tackle_check');
@@ -88,15 +88,17 @@ function mash(cd) {
   let lunges = 0, seq = 1000;
   for (let k = 0; k < 90; k++) {          // 3 s of pressing every other tick, chasing them
     const me = M.beans[0], c = M.beans[4];
+    me.ev = 0;
     room.input(0, { x: c.x - me.x, z: c.z - me.z, b: k % 2 ? 0 : BTN.TACKLE }, ++seq); room.step();
-    if (me.tk >= PHYS.tackleWin - 0.04) lunges++;
+    // (Counted by the event: a lunge that lands at once is over -- tk zeroed -- before anything could look at it.)
+    if (me.ev & EV.TACKLE) lunges++;
   }
   PHYS.tackleCd = save;
   return lunges;
 }
 const m = mash(PHYS.tackleCd);
 check(m >= 2 && m <= 3, `3 s of mashing: one lunge per ${PHYS.tackleCd} s`, m);
-control(mash(0) > 6, 'no cooldown: the masher lunges again and again');
+{ const m0 = mash(0); control(m0 >= 4, `no cooldown: the masher lunges again and again (${m0} in 3 s; a lunge and its slide take ~0.5 s)`); }
 // ---- immunity: two tacklers at once land one
 function twoAtOnce(immune) {
   const save = PHYS.immune; PHYS.immune = immune;

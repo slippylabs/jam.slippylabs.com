@@ -21,7 +21,7 @@ export { store };
 
 const tokenKey = (code) => `jam.tok.${code}`;
 
-export function connectOnline({ code = '', name = '', on, solo = false }) {
+export function connectOnline({ code = '', name = '', on, solo = false, practice = false }) {
   if (!window.io) throw new Error('socket.io did not load');
   const socket = window.io({ path: '/socket.io' });
   const st = { code, up: false, rtt: 0, kind: 'online' };
@@ -29,7 +29,7 @@ export function connectOnline({ code = '', name = '', on, solo = false }) {
   socket.on('connect', () => {
     st.up = true;
     fire('net', { up: true });
-    socket.emit('hello', { code: st.code, token: st.code ? store.get(tokenKey(st.code)) : null, name, protocol: PROTOCOL, solo: solo && !st.code });
+    socket.emit('hello', { code: st.code, token: st.code ? store.get(tokenKey(st.code)) : null, name, protocol: PROTOCOL, solo: solo && !st.code, practice: practice && !st.code });
   });
   // A failed connect is the network, never a reason to forget your seat: say so and keep retrying.
   socket.on('connect_error', (e) => fire('net', { up: false, why: e?.message || 'unreachable' }));
@@ -45,12 +45,12 @@ export function connectOnline({ code = '', name = '', on, solo = false }) {
   };
 }
 
-export function connectSolo({ name = '', on, fast = false }) {
+export function connectSolo({ name = '', on, fast = false, practice = false }) {
   const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
   const st = { code: 'SOLO', up: true, rtt: 0, kind: 'solo' };
   worker.onmessage = (e) => { try { on(e.data.ev, e.data.d); } catch (err) { console.error(err); } };
   worker.onerror = (e) => { console.error('solo worker', e.message); on('refused', { msg: `The solo game could not start (${e.message || 'worker error'})` }); };
-  worker.postMessage({ ev: 'hello', d: { name, fast } });
+  worker.postMessage({ ev: 'hello', d: { name, fast, practice } });
   queueMicrotask(() => on('net', { up: true }));
   return {
     st,

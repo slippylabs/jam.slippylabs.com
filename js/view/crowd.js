@@ -11,8 +11,8 @@ const PINK = ['#ff5fa2', '#ff86bb', '#ffc2dc', '#e8478d'];
 const BLUE = ['#3fb7ff', '#73cbff', '#bfe6ff', '#279de6'];
 const MIX = ['#ffe066', '#6ff0c4', '#c6a0ff', '#ff9f5a', '#ffffff'];
 
-export function buildCrowd(scene, arena, clubs = null) {
-  const PAL = clubs ? clubs.map((c) => [c.color, c.light, c.walk || c.light, c.dark]) : [PINK, BLUE];
+export function buildCrowd(scene, arena) {
+  let PAL = [PINK, BLUE];
   const W = arena.bounds;
   const standMat = new THREE.MeshLambertMaterial({ color: '#cdb8f0' });
   const stands = new THREE.Group();
@@ -54,7 +54,7 @@ export function buildCrowd(scene, arena, clubs = null) {
   for (const pr of arena.prims) {
     if (pr.tag !== 'statue') continue;
     const g = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({ color: clubs ? clubs[pr.rest.z < 0 ? 0 : 1].color : pr.color, roughness: 0.25, metalness: 0.05 });
+    const mat = new THREE.MeshStandardMaterial({ color: pr.color, roughness: 0.25, metalness: 0.05 });
     const b = new THREE.Mesh(new THREE.CapsuleGeometry(1.15, 2.2, 8, 20), mat);
     b.position.y = 0.4;
     g.add(b);
@@ -66,7 +66,7 @@ export function buildCrowd(scene, arena, clubs = null) {
     g.position.set(pr.rest.x, pr.rest.y - 0.2, pr.rest.z);
     g.rotation.y = Math.atan2(-pr.rest.x, -pr.rest.z);     // facing the pitch
     scene.add(g);
-    statues.push({ g, ph: pr.rest.x * 0.3 });
+    statues.push({ g, ph: pr.rest.x * 0.3, mat, half: pr.rest.z < 0 ? 0 : 1 });
   }
 
   // A DJ gantry behind each goal: two speaker stacks either side, a light bar between.
@@ -87,7 +87,15 @@ export function buildCrowd(scene, arena, clubs = null) {
   }
 
   let cheer = -1, cheerT = 0;
+  /** Repaint for a match's two clubs (null: Pink and Blue): the crowd's colours and the statues. */
+  function setClubs(clubs) {
+    PAL = clubs ? clubs.map((k) => [k.color, k.light, k.walk || k.light, k.dark]) : [PINK, BLUE];
+    spots.forEach(([, , , , half], i) => { const pal = (i * 7) % 5 === 0 ? MIX : PAL[half]; body.setColorAt(i, c.set(pal[(i * 13) % pal.length])); });
+    body.instanceColor.needsUpdate = true;
+    for (const st of statues) st.mat.color.set(clubs ? clubs[st.half].color : PAL[st.half][0]);
+  }
   return {
+    setClubs,
     cheer(team) { cheer = team; cheerT = 2.5; },
     update(now) {
       for (const st of statues) st.g.scale.set(1 + Math.sin(now * 1.3 + st.ph) * 0.02, 1 - Math.sin(now * 1.3 + st.ph) * 0.02, 1);

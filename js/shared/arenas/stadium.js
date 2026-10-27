@@ -42,15 +42,19 @@ function rampX(z, x0, top0, x1, top1, d, o = {}) {
   return box(xm + sin(a) * h / 2, ym - cos(a) * h / 2, z, L, h, d, { roll: a, ...o });
 }
 
-/** A walkway along a polyline: a slab per leg plus a round joint at every corner. */
+/**
+ * A walkway along a polyline: a slab per leg plus a round joint at every corner. Where they overlap, their
+ * tops sit a few millimetres apart (legs 3 mm up from each other, joints below): exactly level, the chevrons
+ * of two pieces fought for the same pixels and flickered (the play test's "flicker").
+ */
 function walkway(pts, w, top, o) {
   const out = [];
   for (let i = 1; i < pts.length; i++) {
     const [x0, z0] = pts[i - 1], [x1, z1] = pts[i];
-    const L = hypot(x1 - x0, z1 - z0);
-    out.push(box((x0 + x1) / 2, top - 0.3, (z0 + z1) / 2, w, 0.6, L, { yaw: atan2(x1 - x0, z1 - z0), ...o }));
+    const L = hypot(x1 - x0, z1 - z0), t = top + (i - 1) * 0.003;
+    out.push(box((x0 + x1) / 2, t - 0.3, (z0 + z1) / 2, w, 0.6, L, { yaw: atan2(x1 - x0, z1 - z0), ...o }));
   }
-  for (const [x, z] of pts) out.push(disc(x, top, z, w / 2, { h: 0.6, ...o }));
+  for (const [x, z] of pts) out.push(disc(x, top - 0.004, z, w / 2, { h: 0.6, ...o }));
   return out;
 }
 
@@ -82,7 +86,8 @@ function half(T, team, rimR, hammers) {
 
   // The goal end: the half-dome alcove behind the hoop, the apron in front of it.
   P.push(...arcWall(0, -(RIM.z - 3), 6, -PI / 2, PI / 2, 9, 7, { color: T.main, pattern: 'dots', color2: T.light, tag: 'alcove' }));
-  P.push(disc(0, 0.2, -RIM.z + 0.5, 5.2, { h: 0.6, color: T.light, tag: 'apron' }));
+  // (0.215: clear of the walkway's last joint, which it overlaps -- level, they flickered.)
+  P.push(disc(0, 0.215, -RIM.z + 0.5, 5.2, { h: 0.6, color: T.light, tag: 'apron' }));
   // The backboard, its post and arm, and the rim: sixteen small balls that only the ball can hit.
   P.push(box(0, RIM.y + 0.7, -(RIM.z + 0.95), 3, 2, 0.2, { color: '#ffffff', color2: T.main, pattern: 'board', tag: 'board' }));
   P.push(post(0, (RIM.y + 1.7) / 2, -(RIM.z + 2.1), 0.25, RIM.y + 1.7, { color: T.dark, tag: 'support' }));

@@ -12,6 +12,7 @@ import { connectOnline, connectSolo, store } from './net.js';
 import { createMatchClient } from './matchclient.js';
 import { getArena } from './shared/arenas/index.js';
 import { wrap } from './shared/geom.js';
+import { camReach } from './view/camcast.js';
 import { idealShot, perfectBand, handPoint, BST } from './shared/ball.js';
 import { EV, ST, PROTOCOL, SEATS, PHYS, SHOT, TIMING, MATCH, HYPE, ABILITIES, ABILITY, PADS, BIG, EMOTES, PODIUM, clubOf, surgeAt, SURGE, teamOf } from './shared/rules.js';
 import { createLocker } from './locker.js';
@@ -24,7 +25,9 @@ const OFFLINE = QS.get('offline') === '1';     // solo in the browser's own Work
 const canvas = $('view');
 const stage = createStage(canvas);
 const input = createInput(document.body, canvas);
-const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 1600);
+// (0.3 .. 900 -- the sky dome is 700 m out: with 0.1 .. 1600 the depth buffer could not tell surfaces millimetres apart, and they flickered.
+// The camera keeps 0.35 m clear of everything -- view/camcast.js -- and the fog ends at 320 m.)
+const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 900);
 // (room.js's PLAYING; its LIVE also counts the results)
 const PLAYING = new Set(['warm', 'kick', 'play', 'goal', 'buzzer', 'podium']);
 
@@ -76,12 +79,17 @@ function prompt(text, hot = false, secs = 1.2) {
 const titleMsg = (m) => { $('t-msg').textContent = m || ''; };
 
 // ------------------------------------------------------------ the world
-/** The stadium, dressed in the two clubs' colours (rebuilt when they change: a new match draws new clubs). */
+/**
+ * The stadium: built once per arena, then repainted in place for each match's clubs (a rebuild froze the page
+ * for half a second at every match start and lobby -- the music stuttered and dropped out).
+ */
 function ensureWorld(id, clubs = null) {
-  const key = `${id}|${clubs ? clubs.map((c) => c.id).join(',') : ''}`;
-  if (G.worldKey === key && G.world) return;
-  G.worldKey = key;
-  G.arenaId = id;
+  const ck = clubs ? clubs.map((c) => c.id).join(',') : '';
+  if (G.arenaId === id && G.world) {
+    if (G.clubKey !== ck) { G.clubKey = ck; G.world.setClubs(clubs); }
+    return;
+  }
+  G.arenaId = id; G.clubKey = ck;
   G.C = getArena(id);
   if (G.world) {
     for (const b of G.beans) if (b) b.root.parent?.remove(b.root);
@@ -89,7 +97,8 @@ function ensureWorld(id, clubs = null) {
     clearObjects();
     disposeWorld(G.world);
   }
-  G.world = buildWorld(G.C, clubs);
+  G.world = buildWorld(G.C);
+  G.world.setClubs(clubs);
   G.puffs = makePuffs(G.world.scene);
   G.ballViews = [];
   for (const b of G.beans) if (b) G.world.scene.add(b.root);
@@ -167,7 +176,7 @@ function ballView(k) {
 // ------------------------------------------------------------ connecting
 const myName = () => ($('t-player').value.trim() || 'Bean').slice(0, 16);
 let connectN = 0;
-async function connect(kind, code = '') {
+async function connect(kind, code = '', practice = false) {
   if (G.conn) G.conn.close();
   G.conn = null;
   const n = ++connectN;
@@ -182,13 +191,13 @@ async function connect(kind, code = '') {
     if (n !== connectN) return;
     G.conn?.close();
     G.offline = true;
-    G.conn = connectSolo({ name: myName(), on, fast: FAST });
+    G.conn = connectSolo({ name: myName(), on, fast: FAST, practice });
   };
   G.offline = false;
   try {
     if (kind === 'solo' && OFFLINE) { offline(); return; }
     // Solo is a private room on the server; if the server cannot be reached, the same game runs right here.
-    G.conn = connectOnline({ code, name: myName(), on, solo: kind === 'solo' });
+    G.conn = connectOnline({ code, name: myName(), on, solo: kind === 'solo', practice });
     if (kind === 'solo') setTimeout(() => { if (n === connectN && G.seat < 0) { toast('Could not reach the server -- playing offline'); offline(); } }, 8000);
     else setTimeout(() => { if (n === connectN && G.seat < 0) titleMsg('Still trying to reach the server... Play solo works offline meanwhile.'); }, 8000);
   } catch (e) {
@@ -272,12 +281,15 @@ function onBoard(b) {
       if (document.activeElement?.closest?.('.screen')) document.activeElement.blur();
       if (!$('locker').hidden) locker.close();
       G.lastCrown = null;
-      banner(`${club(0).emblem} ${club(0).name} v ${club(1).name} ${club(1).emblem}`, false, 2.6);
+      banner(b.practice ? 'PRACTICE COURT' : `${club(0).emblem} ${club(0).name} v ${club(1).name} ${club(1).emblem}`, false, 2.6);
       if (b.match?.surge) setTimeout(() => { if (G.board?.phase === 'warm') banner(`HYPE SURGE: ${ABILITIES[b.match.surge].name} x${HYPE.surge}!`, true, 2.6); }, 2700);
       sub(`Practice! ${Math.round(FAST ? TIMING.fast.warm : TIMING.normal.warm)} seconds, a ball in each half`, 4);
       G.world.hoops.setTeam(myTeam());
     }
-    if (b.phase === 'kick') { G.countShown = null; G.cam.snap = true; G.cam.yaw = myTeam() === 1 ? Math.PI : 0; }
+    if (b.phase === 'kick') {
+      G.countShown = null; G.cam.snap = true; G.cam.yaw = myTeam() === 1 ? Math.PI : 0;
+      if (b.practice) { G.world.hoops.setTeam(myTeam()); song(b.match?.arena || 'stadium', b.match?.n, 0.3); sub('Shoot around: the ball comes back to you. Hype fills fast -- try your ability (R).', 6); }
+    }
     if (b.phase === 'lobby') { G.mc = null; document.exitPointerLock?.(); song(null); }
     if (b.phase === 'podium') {
       const w = b.results?.winner;
@@ -315,13 +327,17 @@ setInterval(() => { if (!$('lobby').hidden) paintSurge(); }, 15000);
 
 let lobbyKey = '';
 function renderLobby(b) {
-  const key = JSON.stringify([b.phase, b.seats, b.settings, b.host, b.code, b.solo, b.results?.n, G.seat, G.offline]);
+  const key = JSON.stringify([b.phase, b.seats, b.settings, b.host, b.code, b.solo, b.practice, b.results?.n, G.seat, G.offline]);
   if (key === lobbyKey) return;
   lobbyKey = key;
   const me = G.seat, host = b.host === me;
   const online = b.code !== 'SOLO' && !b.solo;
   $('l-invite').hidden = !online;
-  $('l-head').textContent = b.solo || b.code === 'SOLO' ? (G.offline ? 'Offline practice' : 'Solo') : 'Lobby';
+  $('l-head').textContent = b.practice ? 'Practice court' : b.solo || b.code === 'SOLO' ? (G.offline ? 'Offline practice' : 'Solo') : 'Lobby';
+  // The practice court: no teams to pick, no bots -- just the arena and your ability.
+  document.querySelector('#lobby .teams').hidden = !!b.practice;
+  $('l-bots').closest('.set').hidden = !!b.practice; $('l-botlevel').closest('.set').hidden = !!b.practice;
+  $('l-start').textContent = b.practice ? 'Start practising' : 'Start the match';
   $('l-code').textContent = b.code;
   for (const t of [0, 1]) {
     const box = $(`l-team${t}`).parentElement;
@@ -385,6 +401,12 @@ function renderLobby(b) {
     bt.disabled = me < 0 || (b.phase !== 'lobby' && b.phase !== 'results');
     bt.onclick = () => G.conn?.send('cmd', { c: 'ability', a: a.id });
     ab.appendChild(bt);
+  }
+  for (const bt of $('l-botlevel').querySelectorAll('button')) {
+    const on = (b.settings.botLevel || 'normal') === bt.dataset.level;
+    bt.className = on ? 'on' : '';
+    bt.setAttribute('aria-pressed', String(on));
+    bt.disabled = !host || !b.settings.bots;
   }
   for (const bt of $('l-bots').querySelectorAll('button')) {
     const on = bt.dataset.bots === '1';
@@ -458,6 +480,7 @@ function renderHudStatic(b) {
   const spec = b.match?.entrants[G.seat]?.kind !== 'human';      // (a bot plays a seat you joined mid-match)
   $('h-spec').hidden = !spec;
   $('m-end').hidden = b.host !== G.seat;
+  $('m-end').textContent = b.practice ? 'Leave the court (back to its lobby)' : 'End the match (host)';
   $('m-skip').hidden = b.host !== G.seat || b.phase !== 'warm';
 }
 
@@ -479,7 +502,14 @@ function onEvent(e) {
       if (mine) stinger('levelup', 0.6);
       break;
     }
-    case 'practiceGoal': if (e.scorer === G.seat) toast(e.kind === 'dunk' ? 'Practice dunk!' : 'Practice basket!'); sfx('swish', 0.6); break;
+    case 'practiceGoal':
+      if (G.board?.practice) {
+        G.world.hoops.swish(G.C.hoops.findIndex((h) => h.team !== e.team));
+        banner(e.kind === 'dunk' ? 'DUNK!' : e.kind === 'tap' ? 'TAP IN!' : e.perfect ? 'PERFECT!' : 'SCORE!', true, 1.2);
+        sfx(e.kind === 'dunk' ? 'dunk' : 'swish');
+      } else { if (e.scorer === G.seat) toast(e.kind === 'dunk' ? 'Practice dunk!' : 'Practice basket!'); sfx('swish', 0.6); }
+      break;
+    case 'ballBack': if (e.seat === G.seat) sfx('catch', 0.7); break;
     case 'kickoff': sfx('whistle'); break;
     case 'lastMinute': sub('LESS THAN A MINUTE REMAINING', 4); stinger('boss', 0.5); break;
     case 'overtime': banner('OVERTIME!', true, 2.6); sub('Next score wins', 4); sfx('whistle'); break;
@@ -623,7 +653,7 @@ function followCam(fr, dt, look) {
   // The podium: one shot of it from the far end, everyone in frame.
   if (G.board?.phase === 'podium') {
     camera.position.set(0, 6.5, 10); camera.lookAt(0, PODIUM.top + 0.8, -2);
-    G.world.sun.follow(0, 0, -2); c.snap = true;
+    c.snap = true;
     return;
   }
   c.yaw += look.yaw;
@@ -651,16 +681,16 @@ function followCam(fr, dt, look) {
   const ce = Math.cos(c.el), se = Math.sin(c.el);
   // A Big Bean is seen from further back (eased in and out with its growing).
   c.zoom = (c.zoom ?? 1) + (((s.bg > 0) ? 1.9 : 1) - (c.zoom ?? 1)) * (1 - Math.exp(-dt * 4));
-  // Pull in toward the bean rather than through the stands: the camera stays inside the stadium.
-  let dist = c.dist * c.zoom;
-  for (let i = 0; i < 6; i++) {
-    const px = c.tx - fx * dist * ce, pz = c.tz - fz * dist * ce;
-    if (Math.abs(px) <= G.C.bounds.x - 0.5 && Math.abs(pz) <= G.C.bounds.z - 0.5) break;
-    dist *= 0.82;
-  }
-  camera.position.set(c.tx - fx * dist * ce, Math.min(G.C.bounds.y - 2, c.ty + dist * se + 0.6), c.tz - fz * dist * ce);
+  // Where it would like to be, then as far toward that as it can go without touching the stadium
+  // (view/camcast.js): in at once when something is in the way, back out gently.
+  const dist = c.dist * c.zoom;
+  const eye = [c.tx, c.ty, c.tz];
+  const want = [c.tx - fx * dist * ce, c.ty + dist * se + 0.6, c.tz - fz * dist * ce];
+  const reach = camReach(fr.C || G.C, eye, want);
+  c.reach = Math.min(reach, (c.reach ?? reach) + dt * 1.5);
+  const k2 = c.reach;
+  camera.position.set(eye[0] + (want[0] - eye[0]) * k2, eye[1] + (want[1] - eye[1]) * k2, eye[2] + (want[2] - eye[2]) * k2);
   camera.lookAt(c.tx + fx * 2, c.ty + 0.3, c.tz + fz * 2);
-  G.world.sun.follow(c.tx, c.ty, c.tz);
 }
 
 function attractCam(t) {
@@ -668,7 +698,6 @@ function attractCam(t) {
   const a = t * 0.08;
   camera.position.set(Math.sin(a) * 30, 22, Math.cos(a) * 38);
   camera.lookAt(0, 0, 0);
-  G.world.sun.follow(0, 0, 0);
 }
 
 function resultsNext(now) {
@@ -691,7 +720,7 @@ function hud(now) {
   const ot = snap ? snap.ot : b.match?.ot;
   const clk = snap ? snap.clk : b.match?.clock ?? MATCH.clock;
   const ck = $('h-clock');
-  ck.textContent = b.phase === 'warm' ? 'WARM-UP' : fmtClock(clk, ot);
+  ck.textContent = snap?.pr ? `${snap.pr[0]} / ${snap.pr[1]} made` : b.phase === 'warm' ? 'WARM-UP' : fmtClock(clk, ot);
   ck.classList.toggle('ot', !!ot);
   ck.classList.toggle('low', !ot && b.phase !== 'warm' && clk <= MATCH.lastMinute);
   // The kickoff countdown, on the whistle's clock.
@@ -778,6 +807,7 @@ function hud(now) {
 // ------------------------------------------------------------ wiring
 $('t-player').value = store.get('jam.name') || '';
 $('t-solo').onclick = () => connect('solo');
+$('t-practice').onclick = () => connect('solo', '', true);
 $('t-host').onclick = () => connect('online', '');
 $('t-join').onsubmit = (e) => { e.preventDefault(); const code = $('t-code').value.trim().toUpperCase(); if (!/^[A-Z]{4}$/.test(code)) { titleMsg('A room code is four letters'); return; } connect('online', code); };
 $('l-start').onclick = () => G.conn?.send('cmd', { c: 'start' });
@@ -787,6 +817,7 @@ $('l-join1').onclick = () => G.conn?.send('cmd', { c: 'team', t: 1 });
 $('r-leave').onclick = () => leave();
 $('r-lobby').onclick = () => { const b = G.board; if (b?.phase === 'results' || b?.phase === 'lobby') { G.skipRes = `${b.code}:${b.results?.n}`; onBoard(b); } };
 for (const bt of $('l-bots').querySelectorAll('button')) bt.onclick = () => G.conn?.send('cmd', { c: 'bots', on: bt.dataset.bots === '1' });
+for (const bt of $('l-botlevel').querySelectorAll('button')) bt.onclick = () => G.conn?.send('cmd', { c: 'botLevel', level: bt.dataset.level });
 $('l-copy').onclick = async () => {
   const url = `${location.origin}${location.pathname}?room=${G.board?.code}`;
   try { await navigator.clipboard.writeText(url); $('l-copy').textContent = 'Copied!'; } catch { window.prompt('Copy this link', url); }

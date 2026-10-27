@@ -173,9 +173,9 @@ const rooms = new Map();
 const CODE_CHARS = 'BCDFGHJKLMNPQRSTVWXZ';     // consonants only: a code can never spell a word
 const newCode = () => { for (;;) { let c = ''; for (let i = 0; i < 4; i++) c += CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]; if (!rooms.has(c)) return c; } };
 
-function openRoom({ solo = false } = {}) {
+function openRoom({ solo = false, practice = false } = {}) {
   const code = newCode();
-  const room = createRoom({ code, seed: crypto.randomInt(2 ** 31), fast: FAST, solo, test: TEST_AUTH, clock: () => Date.now() });
+  const room = createRoom({ code, seed: crypto.randomInt(2 ** 31), fast: FAST, solo, practice, test: TEST_AUTH, clock: () => Date.now() });
   const g = { room, host: null, idleSince: Date.now(), lobbySince: Date.now(), sockets: new Set(), dead: false, ip: null,
     uid: crypto.randomBytes(6).toString('hex'), users: new Map() /* pid -> { user, account } */ };
   g.host = createHost({ room, version: VERSION, send: (cid, ev, d) => io.to(cid).emit(ev, d), onEvent: (e) => { if (e.ev === 'matchOver') payout(g, e); } });
@@ -253,7 +253,7 @@ io.on('connection', (socket) => {
       if (rooms.size >= MAX_ROOMS) { socket.emit('refused', { msg: 'The stadium is full right now -- try again in a minute' }); return; }
       const ip = ipOf(socket);
       if ((openedBy.get(ip) || 0) >= ROOMS_PER_IP) { socket.emit('refused', { msg: 'You already have several rooms open -- close one first' }); return; }
-      g = openRoom({ solo: d.solo === true });
+      g = openRoom({ solo: d.solo === true, practice: d.solo === true && d.practice === true });
       g.ip = ip;
       openedBy.set(ip, (openedBy.get(ip) || 0) + 1);
     }
@@ -269,7 +269,13 @@ io.on('connection', (socket) => {
   socket.on('cmd', guard('cmd', (d) => { if (g && !g.dead) g.host.message(socket.id, 'cmd', d); }));
   socket.on('in', guard('in', (d) => { if (g && !g.dead) g.host.message(socket.id, 'in', d); }));
   socket.on('pi', guard('pi', (t) => { if (typeof t === 'number') socket.emit('po', t); }));
-  socket.on('disconnect', guard('disconnect', () => { g?.sockets.delete(socket.id); g?.host.bye(socket.id); }));
+  socket.on('disconnect', guard('disconnect', (why) => {
+    g?.sockets.delete(socket.id); g?.host.bye(socket.id);
+    // A solo room (or the practice court) its player LEFT closes now: nobody else can join it, and kept for the
+    // idle sweep it held one of the address's ROOMS_PER_IP -- a few Solo/Practice switches and you were refused.
+    // (A dropped connection keeps it, to rejoin.)
+    if (g && !g.dead && g.room.r.solo && why === 'client namespace disconnect' && !g.sockets.size) closeRoom(g);
+  }));
 });
 // A last line of defence: log, never die, for anything that escapes the guards.
 process.on('uncaughtException', (e) => log(`uncaught: ${e.stack}`));

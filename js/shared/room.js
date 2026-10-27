@@ -36,6 +36,8 @@ import { botInput, newBotMem } from './bots.js';
 import { cleanLook, botLook, EMPTY_LOOK } from './cosmetics.js';
 
 const LEAD = 3 * DT + 1e-6;
+const PRACTICE_HYPE = 40;      // on the practice court Hype fills 40x (full in ~11 s): try the abilities
+const PRACTICE_BACK = 2.0;     // a loose ball this long away from you comes back to your hands
 const MAXLAG = 0.6;
 const MAX_QUEUE = 30;
 const cleanName = (n) => String(n ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 16);
@@ -47,12 +49,14 @@ const PLAYING = new Set(['warm', 'kick', 'play', 'goal', 'buzzer', 'podium']);
 
 // clock: the wall clock (ms), for the hourly Hype Surge -- the server and the Worker pass Date.now; left out (the
 // oracles), there is never a surge, so a seed replays the same match.
-export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false, test = false, clock = null } = {}) {
+// practice: the practice court (v1.3.1) -- a solo room with no clock, no bots and no warm-up; the ball comes
+// back to you after a basket or when it lies loose away from you, and Hype refills fast.
+export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false, test = false, clock = null, practice = false } = {}) {
   const T = fast ? TIMING.fast : TIMING.normal;
   const r = {
-    code, fast, solo, test, rs: seedOf(seed), br: { rs: seedOf(Math.imul(seed ^ 0x2545f491, 0x9e3779b1)) },
+    code, fast, solo: solo || practice, test, practice, rs: seedOf(seed), br: { rs: seedOf(Math.imul(seed ^ 0x2545f491, 0x9e3779b1)) },
     t: 0, pt: 0, ver: 1, phase: 'lobby',
-    settings: { bots: true, arena: ARENA_IDS[0] },
+    settings: { bots: true, botLevel: 'normal', arena: ARENA_IDS[0] },
     seats: [], host: -1,
     match: null, results: null, matchN: 0, events: [], clubs: null,
   };
@@ -90,7 +94,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     if (!seat || seat.kind !== 'human') return;
     Object.assign(seat, { kind: 'empty', pid: null, name: '', connected: false, look: EMPTY_LOOK, ab: ABILITY.BIG });
     const e = r.match?.entrants[s];
-    if (e && e.kind === 'human') { e.kind = 'bot'; r.match.mem[s] = newBotMem(brnd); r.match.q[s] = []; if (r.match.beans[s]) r.match.beans[s].bt = r.t; }
+    if (e && e.kind === 'human') { e.kind = 'bot'; r.match.mem[s] = newBotMem(brnd, r.settings.botLevel); r.match.q[s] = []; if (r.match.beans[s]) r.match.beans[s].bt = r.t; }
     if (r.host === s) newHost();
     bump();
   }
@@ -129,7 +133,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       const x = r.seats[s];
       // (The club kit is the outfit: a locker skin is not worn in a match; hats, faces and trails are.)
       if (x.kind === 'human' && x.connected) entrants[s] = { kind: 'human', name: x.name, color: kit(s), team: teamOf(s), look: { ...x.look, skin: null }, ab: x.ab || ABILITY.BIG };
-      else if (r.settings.bots) {
+      else if (r.settings.bots && !r.practice) {
         // A bot picks an ability the way the high-rank meta did: mostly Big Bean, then Confetti Crash.
         const u = rand(r), ab = u < 0.45 ? ABILITY.BIG : u < 0.75 ? ABILITY.ROCKET : ABILITY.PAD;
         entrants[s] = { kind: 'bot', name: botNames[nb++ % botNames.length], color: kit(s), team: teamOf(s), look: { ...botLook(() => rand(r)), skin: null }, ab };
@@ -140,7 +144,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       if (!entrants[s]) continue;
       beans[s] = newBean(C, teamOf(s), s % TEAM_SIZE, r.t, entrants[s].ab);
       beans[s].hm = surge && entrants[s].ab === surge ? HYPE.surge : 1;
-      if (entrants[s].kind === 'bot') mem[s] = newBotMem(brnd);
+      if (entrants[s].kind === 'bot') mem[s] = newBotMem(brnd, r.settings.botLevel);
     }
     r.matchN++;
     r.match = {
@@ -153,6 +157,13 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       hadHuman: entrants.some((e) => e && e.kind === 'human'),
     };
     r.results = null;
+    if (r.practice) {
+      // The practice court: one ball, you, and the whistle right away. Hype fills PRACTICE_HYPE times as fast.
+      r.match.practice = true; r.match.shots = 0; r.match.backT = 0;
+      for (const b of beans) if (b) b.hm = PRACTICE_HYPE;
+      kickoff();
+      return;
+    }
     // The warm-up: everyone free, a ball dropping into each half.
     r.match.balls = [placeBall(newBall(), 0, 3, -9, r.t), placeBall(newBall(), 0, 3, 9, r.t)];
     r.match.hist = r.match.balls.map(() => []);
@@ -219,6 +230,12 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     const kind = dunker >= 0 ? 'dunk' : own ? 'own' : (B.sh & SH.TAP) ? 'tap' : 'shot';
     placeBall(B, H.x, H.y - 0.5, H.z, B.bt, BST.DEAD);
     B.vy = -3;
+    if (M.practice) {
+      M.score[0]++;
+      r.events.push({ ev: 'practiceGoal', team, scorer: by, kind, made: M.score[0], shots: M.shots, perfect: !!(B.sh & SH.PERFECT) || kind === 'dunk' });
+      M.backT = PRACTICE_BACK - 0.7;                // back in your hands in 0.7 s
+      return;
+    }
     if (r.phase === 'warm') {
       r.events.push({ ev: 'practiceGoal', team, scorer: by, kind });
       M.respawn.push({ k, at: r.t + 1.2, z: H.z > 0 ? 9 : -9 });
@@ -263,7 +280,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     const B = ownerOf(s);
     // A throw.
     if (b.tq && B) {
-      if (b.tq === 1) { launchShot(B, b, s, C); stat(s, 'shots'); }
+      if (b.tq === 1) { launchShot(B, b, s, C); stat(s, 'shots'); if (M.practice) M.shots++; }
       else {
         launchPass(B, b, s, M.beans, C); stat(s, 'passes');
         M.lastPass = { from: s, to: B.rcv, t: r.t };
@@ -443,6 +460,19 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     }
   }
 
+  /** The practice court: a ball that went in, or lies loose away from you, comes back to your hands. */
+  function practiceBall() {
+    const M = r.match, B = M.balls[0];
+    const s = M.beans.findIndex(Boolean), b = M.beans[s];
+    if (!B || !b || b.hb || B.st === BST.HELD || B.st === BST.SHOT || B.st === BST.PASS) { M.backT = 0; return; }
+    const far = Math.hypot(B.x - b.x, B.z - b.z) > 3;
+    M.backT = B.st === BST.DEAD || far ? M.backT + DT : 0;
+    if (M.backT < PRACTICE_BACK || b.st !== ST.RUN) return;
+    holdBall(B, b, s, r.t); B.tid++; b.hb = 1; b.ca = 0; b.ch = 0; b.ev |= EV.CATCH;
+    M.backT = 0;
+    r.events.push({ ev: 'ballBack', seat: s });
+  }
+
   function endOfTime() {
     const M = r.match;
     if (M.score[0] !== M.score[1]) return finishMatch();
@@ -503,6 +533,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
         }
         break;
       case 'play':
+        if (M.practice) { practiceBall(); break; }
         if (M.ot) { M.clock += dt; break; }
         M.clock = Math.max(0, M.clock - dt);
         if (!M.lastMinute && M.clock <= MATCH.lastMinute) { M.lastMinute = true; r.events.push({ ev: 'lastMinute' }); }
@@ -565,6 +596,11 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
       case 'testHype':
         if (!r.test || !M || !M.beans[s]) return 'No';
         M.beans[s].hy = HYPE.max; if (cmd.ab) M.beans[s].ab = Number(cmd.ab); return null;
+      case 'botLevel':
+        if (!isHost) return 'Only the host can change that';
+        if (r.phase !== 'lobby') return 'Wait for the lobby';
+        if (!['easy', 'normal', 'hard'].includes(cmd.level)) return 'No such level';
+        r.settings.botLevel = cmd.level; bump(); return null;
       case 'arena':
         if (!isHost) return 'Only the host can change that';
         if (r.phase !== 'lobby') return 'Wait for the lobby';
@@ -580,6 +616,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
         kickoff(); return null;
       case 'end':
         if (!isHost) return 'Only the host can end the match';
+        if (M?.practice) { r.match = null; setPhase('lobby'); return null; }
         if (!PLAYING.has(r.phase) || r.phase === 'podium') return 'No match to end';
         // A host behind on the scoreboard forfeits: the leaders' win stands (and is paid). Level or ahead,
         // it is called off -- no crowns -- so ending can neither steal a win nor farm one.
@@ -636,7 +673,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     const M = r.match;
     return {
       code: r.code, phase: r.phase, t: +r.t.toFixed(3), pt: +r.pt.toFixed(3), ver: r.ver, host: r.host,
-      settings: { ...r.settings }, solo: r.solo, test: r.test,
+      settings: { ...r.settings }, solo: r.solo, test: r.test, practice: r.practice,
       teams: (M ? M.clubs : r.clubs).map((id) => { const c = clubOf(id); return { id: c.id, name: c.name, color: c.main, dark: c.dark, light: c.light, walk: c.walk, accent: c.accent, emblem: c.emblem }; }),
       seats: r.seats.map((x, s) => ({ kind: x.kind, name: x.name, color: kit(s), team: teamOf(s), connected: x.connected, look: x.look, ab: x.ab })),
       abilities: ABILITIES.filter(Boolean), arenas: ARENA_INFO,
@@ -659,7 +696,7 @@ export function createRoom({ code = 'SOLO', seed = 1, fast = false, solo = false
     return {
       // Your own bean in full only if it IS yours: a seat a bot is playing (you joined mid-match) is spectating.
       n: M.n, t: +r.t.toFixed(4), ph: r.phase, b, me: seat >= 0 && M.beans[seat] && M.entrants[seat]?.kind === 'human' ? pack(M.beans[seat]) : null, ack: seat >= 0 ? M.ack[seat] : 0,
-      pod: M.podium ? 1 : 0, balls: shared.balls, sc: M.score.slice(), clk: +M.clock.toFixed(2), ot: M.ot, goAt: M.goAt, pads: shared.pads, rk: shared.rk,
+      pod: M.podium ? 1 : 0, pr: M.practice ? [M.score[0], M.shots] : null, balls: shared.balls, sc: M.score.slice(), clk: +M.clock.toFixed(2), ot: M.ot, goAt: M.goAt, pads: shared.pads, rk: shared.rk,
     };
   }
   /** After a snapshot round: the event bits it carried are spent. */

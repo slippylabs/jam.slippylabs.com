@@ -9,7 +9,7 @@
 // with its dive traded for a double jump, an air dodge and a tackle.
 
 /** Sent in hello. A browser on another protocol reloads once (ES-module imports carry no ?v=). */
-export const PROTOCOL = 5;
+export const PROTOCOL = 6;
 
 export const SEATS = 6;
 export const TEAM_SIZE = 3;
@@ -21,10 +21,10 @@ export const PHYS = {
   R: 0.42, H: 1.25,
   sub: 2,                 // physics substeps per 30 Hz tick
   g: 26, maxFall: 24,
-  run: 7.2,               // m/s on foot
+  run: 6.2,               // m/s on foot (v1.3.1: 7.2 was Tumble's race pace -- "everything moves too fast")
   carry: 0.94,            // ...and this much of it with the ball
-  accG: 60, accA: 18,     // how hard the stick pulls the velocity toward the wanted one: ground, air
-  turn: 14,               // rad/s the bean turns to face where it is going
+  accG: 42, accA: 14,     // how hard the stick pulls the velocity toward the wanted one: ground, air (was 60, 18)
+  turn: 10,               // rad/s the bean turns to face where it is going (was 14)
   jumpV: 9.4,             // apex ~1.62 m, ~5.2 m flat at full run
   djV: 8.6,               // the double jump: a second push in the air (apex ~2.95 m all told)
   djRun: 0.85,            // ...which also turns you toward the stick at this much of a run
@@ -44,8 +44,8 @@ export const PHYS = {
   push: 0.5,              // bean-on-bean separation, per tick, of the overlap
   snap: 0.18,             // a grounded bean stays grounded over a dip this deep
   // The tackle: a lunge (on the ground or in the air) that knocks the ball loose.
-  tackleCd: 1.5,          // seconds between tackles, on the bean's own clock
-  tackleH: 10.5, tackleUp: 2.0,
+  tackleCd: 2.0,          // seconds between tackles, on the bean's own clock (was 1.5)
+  tackleH: 9.0, tackleUp: 2.0,   // (was 10.5)
   tackleWin: 0.30,        // the lunge can land for this long
   tackleReach: 1.3,       // centre to centre
   tackleCone: 0.5,        // cos of the half-angle in front (~60 degrees either side)
@@ -191,5 +191,16 @@ export const TEAMS = [
   { name: 'Blue', color: '#3fb7ff', shades: ['#3fb7ff', '#73cbff', '#279de6'], dark: '#1f74ad' },
 ];
 export const COLORS = [...TEAMS[0].shades, ...TEAMS[1].shades];
+
+/**
+ * How the bots play (v1.3.1; the play test: "bots too aggressive"). skill: how close to perfect they shoot and
+ * how well they read the play; react: seconds before they act on what they see; tackle: how many tackles a
+ * second they try once in reach; pace: how fast they run, as a share of a full run.
+ */
+export const BOT_LEVELS = {
+  easy: { name: 'Easy', skill: [0.2, 0.45], react: 0.45, tackle: 0.5, pace: 0.78 },
+  normal: { name: 'Normal', skill: [0.35, 0.65], react: 0.28, tackle: 1.0, pace: 0.88 },
+  hard: { name: 'Hard', skill: [0.5, 0.85], react: 0.15, tackle: 2.5, pace: 1.0 },
+};
 
 export const BOT_NAMES = ['Jellybean', 'Wobbles', 'Sir Topple', 'Gumdrop', 'Noodle', 'Puddin', 'Bumper', 'Sprinkles', 'Kerplunk', 'Marsh', 'Swish', 'Dunkles'];

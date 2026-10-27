@@ -35,10 +35,10 @@ const check = (ok, msg) => { if (ok) passes++; else fails++; console.log(`${ok ?
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A headless player. `steer(P, me)` -> { x, y, b, yaw? } (camera-relative stick, buttons, camera yaw). */
-function player(name, { code = '', token = null, rate = 1, steer = null, solo = false } = {}) {
+function player(name, { code = '', token = null, rate = 1, steer = null, solo = false, practice = false } = {}) {
   const sock = io(URL_, { path: '/socket.io', transports: ['websocket'], forceNew: true, reconnection: false });
   const P = { name, sock, seat: -1, code: null, token: null, board: null, mc: null, refused: null, snaps: 0, maxBeans: 0, errs: [], events: [], yaw: 0 };
-  sock.on('connect', () => sock.emit('hello', { code, token, name, protocol: PROTOCOL, solo }));
+  sock.on('connect', () => sock.emit('hello', { code, token, name, protocol: PROTOCOL, solo, practice }));
   sock.on('you', (d) => { if (P.seat >= 0 && d.seat !== P.seat) P.mc = null; P.seat = d.seat; P.code = d.code; P.token = d.token; });
   sock.on('refused', (d) => { P.refused = d.msg; });
   sock.on('err', (d) => P.errs.push(d.msg));
@@ -97,6 +97,31 @@ const stick = (wx, wz) => ({ x: -wx, y: wz });
     const dx = tx - b.x, dz = tz - b.z, d = Math.hypot(dx, dz) || 1;
     return { ...stick(dx / d, dz / d), b: t % 50 === 0 || t % 50 === 8 ? BTN.JUMP : 0, yaw: 0 };
   };
+  // Leaving a solo room or the practice court closes it at once (v1.3.1): kept for the idle sweep, each held
+  // one of the address's 4 rooms, and a few Solo/Practice switches got you refused.
+  const rooms0 = (await health()).rooms;
+  let opened = 0;
+  for (let i = 0; i < 6; i++) {
+    const P = player(`Hop${i}`, { solo: true, practice: i % 2 === 1 });
+    await until(() => P.board || P.refused);
+    if (P.board && !P.refused && (i % 2 === 1) === !!P.board.practice) opened++;
+    P.sock.disconnect();
+    await sleep(150);
+  }
+  check(opened === 6 && (await health()).rooms === rooms0, `six Solo/Practice rooms in a row, each left: all open, none kept (${opened}/6, rooms ${rooms0} -> ${(await health()).rooms})`);
+  // CONTROL: a dropped connection (not a Leave) keeps the room to come back to; the rejoin then leaves properly.
+  const Dr = player('Drop', { solo: true });
+  await until(() => Dr.token);
+  Dr.sock.io.engine.close();
+  await sleep(400);
+  const kept = (await health()).rooms === rooms0 + 1;
+  const Dr2 = player('Drop', { code: Dr.code, token: Dr.token });
+  await until(() => Dr2.seat >= 0 || Dr2.refused);
+  const back = Dr2.seat === Dr.seat;
+  Dr2.sock.disconnect();
+  await sleep(300);
+  check(kept && back && (await health()).rooms === rooms0, `CONTROL: a dropped solo room is kept, rejoined, then closed on Leave (${kept}, ${back}, ${(await health()).rooms})`);
+
   const A = player('Solo', { steer, solo: true });
   await until(() => A.board);
   A.sock.emit('cmd', { c: 'bots', on: false });

@@ -99,6 +99,27 @@ Both come from Crown Jam's Jan 30 update.
   fast, both by itself and from bonuses. The abilities take turns hour by hour. The lobby shows the current
   or next surge, and a match keeps the surge it started with.
 
+## The practice court and the first play test (v1.3.1)
+
+- **The practice court.** On the title screen. It's just you and the ball: no clock, no bots, no warm-up.
+  The ball comes back to your hands after a basket, or when it lies loose more than 3 m away for 2 seconds.
+  Hype fills 40 times as fast, so you can try each ability. The clock pill counts made/attempted shots, and
+  Leave goes back to the court's lobby.
+- **Slower pace.** Running speed is 6.2 m/s (was 7.2), with softer acceleration. The tackle cooldown is 2.0 s
+  (was 1.5) and the lunge is shorter.
+- **Bot level.** The host picks Easy, Normal or Hard in the lobby. A level sets how skilled the bots are,
+  how fast they react, how often they tackle (each second, not each tick) and how fast they run.
+- **Camera.** The follow camera no longer goes through walls, the backboard alcoves or the stands. A sphere
+  is swept from the bean toward the camera, and the camera stops where it hits something; it then eases
+  back out.
+- **Music and flicker.** A new club draw used to rebuild the whole stadium. That froze the page for about
+  half a second and the music scheduler skipped notes. The colours are now repainted in place. The walkway
+  joints and the hoop aprons no longer share a plane with the floor, the shadow camera stays still, and
+  the depth range is tighter, which removes the z-fighting flicker.
+- **Rooms.** Leaving a solo room or the practice court closes it right away. Before, it stayed open for
+  the idle sweep and used up one of the address's four rooms, so switching between Solo and Practice a few
+  times got you refused.
+
 ## The stadium
 
 A 20 x 50 m grass pitch, mirrored end to end and tinted in each team's colour:
@@ -156,6 +177,8 @@ Each check has a CONTROL: a deliberately broken variant that the check must catc
   - `node tools/arena_check.mjs`
   - `node tools/hype_check.mjs`
   - `node tools/podium_check.mjs`
+  - `node tools/camera_check.mjs` (the follow camera stays out of the walls)
+  - `node tools/practice_check.mjs` (the practice court)
   - `node tools/store_check.mjs` (crowns: the store on its own with `--store-only`, else over a `JAM_TEST=1` server)
 - **Network** (needs a running fast server): `node tools/net_check.mjs --url http://127.0.0.1:18045`
 - **Browser:** `tools/browser_check.py` drives the page with Playwright.

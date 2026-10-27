@@ -32,6 +32,7 @@
     <label class="field"><span>Your name</span><input id="t-player" maxlength="16" autocomplete="nickname" placeholder="Bean"></label>
     <div class="t-buttons">
       <button id="t-solo" class="btn big primary" type="button">Play solo <small>you + 5 bots</small></button>
+      <button id="t-practice" class="btn big" type="button">Practice court <small>just you and the ball: shoot around, try abilities</small></button>
       <button id="t-host" class="btn big" type="button">Host a party <small>invite up to 5 friends</small></button>
       <form id="t-join" class="join-row">
         <input id="t-code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Room code">
@@ -86,6 +87,9 @@
       <div class="set"><span>Arena</span><div id="l-arena" class="seg" role="radiogroup" aria-label="Arena"></div></div>
       <div class="set"><span>Bots</span><div id="l-bots" class="seg" role="radiogroup" aria-label="Bots">
         <button type="button" data-bots="1">Fill empty seats</button><button type="button" data-bots="0">Off</button>
+      </div></div>
+      <div class="set"><span>Bot level</span><div id="l-botlevel" class="seg" role="radiogroup" aria-label="Bot level">
+        <button type="button" data-level="easy">Easy</button><button type="button" data-level="normal">Normal</button><button type="button" data-level="hard">Hard</button>
       </div></div>
     </div>
     <p id="l-note" class="note"></p>

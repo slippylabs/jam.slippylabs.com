@@ -69,18 +69,43 @@ export function mat(color, map = null, extra = {}) {
   return m;
 }
 
-function primMesh(p, recolor) {
-  p = { ...p, color: recolor(p.color), color2: p.color2 && recolor(p.color2) };
+/** The maps a prim's faces wear (a cylinder: side, top, bottom), for colours c1/c2. */
+function faceMaps(p, c1, c2) {
+  const pat = p.pattern ? patternTex(p.pattern, c1, c2 || '#ffffff') : null;
+  if (p.shape !== 'cyl') return [pat];
+  // A split disc: the colours on its top only; the side in one colour.
+  const top = pat && (p.pattern === 'split' || p.pattern === 'rings') ? pat : pat && p.pattern !== 'dots' ? pat : null;
+  return [p.pattern === 'split' ? null : pat, top, null];
+}
+/** A prim in a team's colours: its own materials, so a new pair of clubs can repaint it in place. */
+const tinted = (p) => TINTED.has(p.color) || (p.color2 && TINTED.has(p.color2));
+const TINTED = new Set([0, 1].flatMap((t) => [tint[t].main, tint[t].light, tint[t].walk, tint[t].dark, TEAMS[t].color, TEAMS[t].dark]));
+function paint(mesh, p, recolor) {
+  const c1 = recolor(p.color), c2 = p.color2 && recolor(p.color2);
+  const maps = faceMaps(p, c1, c2);
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  mats.forEach((m, i) => { const map = maps[i] ?? null; if (m.map !== map) { m.map = map; m.needsUpdate = true; } m.color.set(map ? '#ffffff' : c1); });
+}
+/**
+ * The tinted pieces' materials: one per look (colours, pattern, face), shared by every piece that looks the
+ * same -- one per piece made the frame's draw setup ~3x slower -- and repainted in place for new clubs.
+ */
+const tintMats = new Map();
+function primMesh(p) {
   const pat = p.pattern ? patternTex(p.pattern, p.color, p.color2 || '#ffffff') : null;
   const glow = p.mat === 'bounce' ? { emissive: new THREE.Color(p.color).multiplyScalar(0.25) } : p.mat === 'bumper' ? { emissive: new THREE.Color(p.color2 || '#7dfcff').multiplyScalar(0.35) } : {};
   // (A split disc keeps the cylinder's own 0..1 cap UVs: one tile = the whole top, cut down the middle.)
   const geo = primGeometry(p, !!pat && !(p.shape === 'cyl' && (p.pattern === 'split' || p.pattern === 'dots')));
-  let material;
-  if (p.shape === 'cyl') {
-    // A split disc: the colours on its top only; the side in one colour.
-    const top = pat && (p.pattern === 'split' || p.pattern === 'rings') ? pat : pat && p.pattern !== 'dots' ? pat : null;
-    material = [mat(p.color, p.pattern === 'split' ? null : pat, glow), mat(p.color, top, glow), mat(p.color, null, glow)];
-  } else material = mat(p.color, pat, glow);
+  const own = tinted(p);
+  const fresh = (map) => (PERF_LITE ? new THREE.MeshLambertMaterial({ color: map ? '#ffffff' : p.color, map, ...glow }) : new THREE.MeshStandardMaterial({ color: map ? '#ffffff' : p.color, map, roughness: 0.5, metalness: 0.02, ...glow }));
+  const mk = (map, face) => {
+    if (!own) return mat(p.color, map, glow);
+    const key = `${p.color}|${p.color2}|${p.pattern}|${p.shape}|${face}|${p.mat}`;
+    if (!tintMats.has(key)) tintMats.set(key, fresh(map));
+    return tintMats.get(key);
+  };
+  const maps = faceMaps(p, p.color, p.color2);
+  const material = p.shape === 'cyl' ? maps.map((m, i) => mk(m, i)) : mk(maps[0], 0);
   const mesh = new THREE.Mesh(geo, material);
   mesh.castShadow = !PERF_LITE && (p.moving || p.tag === 'support' || p.tag === 'board');
   mesh.receiveShadow = !PERF_LITE;
@@ -106,32 +131,47 @@ function recolorer(clubs) {
 /** Throw a world away: its meshes, and the material and texture caches it filled (a new one rebuilds them). */
 export function disposeWorld(w) {
   disposeTree(w.scene);
-  matCache.clear(); texCache.clear();
+  matCache.clear(); texCache.clear(); tintMats.clear();
 }
 
-export function buildWorld(arena, clubs = null) {
-  const recolor = recolorer(clubs);
+/**
+ * The stadium, built ONCE per arena. A new match's clubs repaint it in place (setClubs): rebuilding it froze
+ * the page for half a second at every match start and every return to the lobby -- long enough for the music
+ * scheduler (150 ms ahead) to drop notes (the play test's stuttering music).
+ */
+export function buildWorld(arena) {
   const th = arena.theme;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(th.skyHorizon);
   scene.fog = new THREE.Fog(th.fog || th.skyHorizon, 90, 320);
   scene.add(skyDome(th.skyTop, th.skyHorizon));
-  const sun = sunlight(scene, { extent: 34 });
+  // (The shadow camera stays over the whole stadium: following the bean made every shadow edge shimmer.)
+  const sun = sunlight(scene, { extent: 30 });
+  sun.follow(0, 0, 0);
+  sun.follow = () => {};
 
-  const movers = [];
+  const movers = [], paints = [];
   for (const p of arena.prims) {
     if (p.hidden || p.ghost) continue;
-    const mesh = primMesh(p, recolor);
+    const mesh = primMesh(p);
+    if (tinted(p)) paints.push({ mesh, p });
     place(mesh, pose(p, 0));
     scene.add(mesh);
     if (p.moving) movers.push({ p, mesh });
   }
-  markings(scene, arena, clubs);
+  const crests = markings(scene, arena);
   const hoops = buildHoops(scene, arena);
-  const crowd = buildCrowd(scene, arena, clubs);
+  const crowd = buildCrowd(scene, arena);
 
   return {
     scene, sun, hoops, crowd,
+    /** Dress the stadium in a match's two clubs (board.teams), or back in Pink and Blue (null). */
+    setClubs(clubs) {
+      const recolor = recolorer(clubs);
+      for (const { mesh, p } of paints) paint(mesh, p, recolor);
+      crests.forEach((m, k) => m.material.color.set(clubs ? clubs[arena.hoops[k].team].color : TEAMS[arena.hoops[k].team].color));
+      crowd.setClubs(clubs);
+    },
     update(t, now) {
       for (const { p, mesh } of movers) place(mesh, pose(p, t));
       hoops.update(now);
@@ -141,19 +181,19 @@ export function buildWorld(arena, clubs = null) {
 }
 
 /** The painted lines: the halfway line, the centre circle and spot, a team crest in each half. */
-function markings(scene, arena, clubs) {
+function markings(scene, arena) {
   const white = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   const flat = (geo, x, z, y = 0.012) => { const m = new THREE.Mesh(geo, white); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.renderOrder = 1; scene.add(m); return m; };
   flat(new THREE.PlaneGeometry(arena.bounds.x * 2 - 4, 0.18), 0, 0);
   flat(new THREE.RingGeometry(1.0, 1.18, 40), 0, 0);
   flat(new THREE.CircleGeometry(0.28, 20), 0, 0);
   // Each team's crest near its own side of the centre: a big soft blob of its colour with a bean face.
-  arena.hoops.forEach((H) => {
-    const c = new THREE.MeshBasicMaterial({ color: clubs ? clubs[H.team].color : TEAMS[H.team].color, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  return arena.hoops.map((H) => {
+    const c = new THREE.MeshBasicMaterial({ color: TEAMS[H.team].color, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
     const m = new THREE.Mesh(new THREE.CircleGeometry(1.4, 6), c);
     m.rotation.x = -Math.PI / 2;
     m.position.set(H.z < 0 ? -2.6 : 2.6, 0.013, H.z < 0 ? -3.2 : 3.2);
     scene.add(m);
+    return m;
   });
-  void PERF_LITE;
 }
