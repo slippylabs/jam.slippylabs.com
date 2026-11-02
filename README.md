@@ -182,6 +182,7 @@ Each check has a CONTROL: a deliberately broken variant that the check must catc
   - `node tools/store_check.mjs` (crowns: the store on its own with `--store-only`, else over a `JAM_TEST=1` server)
 - **Network** (needs a running fast server): `node tools/net_check.mjs --url http://127.0.0.1:18045`
 - **Browser:** `tools/browser_check.py` drives the page with Playwright.
+- **Sound:** `tools/audio_check.py [--url …]` (v1.4.0, SlipKit audio 1.23.5: the music fades in to a quiet default; the Music on/off button on the title and pause pane silences only the music): title theme, arena song, pause muffle, M mutes.
 
 ## Pictures
 

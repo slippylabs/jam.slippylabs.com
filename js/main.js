@@ -16,7 +16,7 @@ import { camReach } from './view/camcast.js';
 import { idealShot, perfectBand, handPoint, BST } from './shared/ball.js';
 import { EV, ST, PROTOCOL, SEATS, PHYS, SHOT, TIMING, MATCH, HYPE, ABILITIES, ABILITY, PADS, BIG, EMOTES, PODIUM, clubOf, surgeAt, SURGE, teamOf } from './shared/rules.js';
 import { createLocker } from './locker.js';
-import { sfx, setMuted, isMuted, song, setIntensity, stinger, setPaused, setVolume, getVolume, kit as audioKit } from './audio.js';
+import { sfx, setMuted, isMuted, setMusicOn, isMusicOn, song, setIntensity, stinger, setPaused, setVolume, getVolume, kit as audioKit } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const QS = new URLSearchParams(location.search);
@@ -832,11 +832,17 @@ function paintMute() {
 const toggleMute = () => { setMuted(!isMuted()); paintMute(); if (!isMuted()) sfx('select'); };
 $('h-mute').onclick = toggleMute;
 $('m-mute').onclick = toggleMute;
+function paintMusic() {
+  const on = isMusicOn();
+  for (const id of ['t-music', 'm-music']) { $(id).textContent = on ? '\u266A Music: on' : '\u266A Music: off'; $(id).setAttribute('aria-pressed', String(on)); }
+}
+for (const id of ['t-music', 'm-music']) $(id).onclick = () => { setMusicOn(!isMusicOn()); paintMusic(); sfx('select'); };
 for (const bus of ['music', 'sfx']) {
   const el = $(`m-vol-${bus}`);
   el.value = String(Math.round(getVolume(bus) * 100));
-  el.addEventListener('input', () => { setVolume(bus, Number(el.value) / 100); if (bus === 'sfx') sfx('select'); });
+  el.addEventListener('input', () => { setVolume(bus, Number(el.value) / 100); if (bus === 'sfx') sfx('select'); else paintMusic(); });
 }
+paintMusic();
 addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)) toggleMute(); });
 paintMute();
 const setMenu = (on) => { G.menu = on; $('h-menu-pane').hidden = !on; setPaused(on); if (on) document.exitPointerLock?.(); };

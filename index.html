@@ -43,6 +43,7 @@
     <div class="acct" id="t-acct">
       <button id="t-locker" class="btn small crowns" type="button">&#128081; <b class="crown-n">0</b> &middot; Locker</button>
       <span class="who" id="t-who"></span>
+      <button id="t-music" class="btn small" type="button" aria-pressed="true">&#9834; Music: on</button>
     </div>
     <details class="howto">
       <summary>How to play</summary>
@@ -60,7 +61,7 @@
         <li><b>Hype Surge</b> the first ten minutes of every hour (UTC), one ability&rsquo;s Hype fills five times as fast &mdash; the lobby says which, and when.</li>
         <li><b>Arenas</b> the Jam Stadium, or Hammer Time: a rotating hammer in each half that launches you toward the hoop &mdash; or away.</li>
         <li><b>Emotes</b> 1&ndash;4 or the d-pad: Basketball, Cheer, Self High Five, Warm Up</li>
-        <li><b>Ball Cam</b> V / R3 &mdash; the camera follows the ball &nbsp; <b>Sound</b> M</li>
+        <li><b>Ball Cam</b> V / R3 &mdash; the camera follows the ball &nbsp; <b>Sound</b> M to mute; the Music button turns just the music off</li>
       </ul>
     </details>
   </div>
@@ -128,6 +129,7 @@
   <div id="h-menu-pane" class="menu-pane" hidden>
     <button id="m-resume" class="btn" type="button">Back to the match</button>
     <button id="m-mute" class="btn" type="button">Sound: on (M)</button>
+    <button id="m-music" class="btn" type="button" aria-pressed="true">&#9834; Music: on</button>
     <label class="vol">Music <input id="m-vol-music" type="range" min="0" max="100" step="5"></label>
     <label class="vol">Effects <input id="m-vol-sfx" type="range" min="0" max="100" step="5"></label>
     <button id="m-skip" class="btn" type="button" hidden>Skip the warm-up (host)</button>

@@ -1,4 +1,4 @@
-// Sound: SlipKit's audio (js/vendor/slipkit/1.23.2, vendored with
+// Sound: SlipKit's audio (js/vendor/slipkit/1.23.5, vendored with
 // `tools/kitcopy.sh . --audio` from SlipStudio). The same calls the game always
 // made -- sfx(name, vol), setMuted / isMuted -- plus the music:
 //
@@ -12,10 +12,12 @@
 //
 // Browsers refuse audio before a gesture, so the context starts on the first
 // tap or key; until then everything is silent. M mutes (main.js), remembered.
+// The music fades in from silence (kit 1.23.5) at a modest default level, and
+// the title's / pause pane's Music button turns just the music off.
 
-import { createMixer } from './vendor/slipkit/1.23.2/audio/mixer.js';
-import { createMusic } from './vendor/slipkit/1.23.2/audio/music.js';
-import { createSfx } from './vendor/slipkit/1.23.2/audio/sfx.js';
+import { createMixer } from './vendor/slipkit/1.23.5/audio/mixer.js';
+import { createMusic } from './vendor/slipkit/1.23.5/audio/music.js';
+import { createSfx } from './vendor/slipkit/1.23.5/audio/sfx.js';
 
 const T = (wave, f, to, dur, gain, extra = {}) => ({ t: 'tone', wave, f, ...(to == null ? {} : { to }), dur, gain, attack: 0.005, ...extra });
 const N = (filter, f, dur, gain, extra = {}) => ({ t: 'noise', filter, f, dur, gain, q: 1, ...extra });
@@ -82,6 +84,9 @@ for (const ev of ['pointerdown', 'keydown', 'touchstart']) addEventListener(ev, 
 
 export function setMuted(m) { mixer.setMuted(m); }
 export const isMuted = () => mixer.muted;
+/** Music on/off (effects keep playing), remembered. */
+export const setMusicOn = (on) => mixer.setMusicOn(on);
+export const isMusicOn = () => mixer.musicOn;
 /** 'music' | 'sfx' | 'master', 0..1, remembered. */
 export const setVolume = (bus, v) => mixer.setVolume(bus, v);
 export const getVolume = (bus) => mixer.volumes[bus];
