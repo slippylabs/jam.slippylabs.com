@@ -92,7 +92,24 @@ export const setVolume = (bus, v) => mixer.setVolume(bus, v);
 export const getVolume = (bus) => mixer.volumes[bus];
 
 /** Play an effect by name, at `vol` (0..1) of its usual loudness. Silent until the first gesture. */
+// Captions (the shared accessibility panel, 2026-11-10): the sounds that carry information, said in
+// words when the player has captions on -- before the sound, so they show even with the sound off.
+// UI clicks get none. window.SlippyA11y is slippylabs.com/a11y/a11y.js, loaded by ui/gamenav.js.
+const CAPTIONS = {
+  beep: 'Countdown',
+  go: 'Jam!',
+  whistle: 'Whistle',
+  horn: 'Horn',
+  swish: 'Basket!',
+  call: 'Teammate calls for the ball',
+  tackled: 'You were tackled',
+  boom: 'Explosion',
+  crown: 'Crown won!',
+};
+
 export function sfx(name, vol = 1) {
+  const cap = CAPTIONS[name];
+  if (cap && typeof window !== 'undefined' && window.SlippyA11y && window.SlippyA11y.cue) window.SlippyA11y.cue(cap);
   if (!mixer.ready || !player.has(name) || vol <= 0.02) return;
   try { player.play(name, { gain: Math.min(1, vol) }); } catch { /* a closed context: nothing to do */ }
 }
