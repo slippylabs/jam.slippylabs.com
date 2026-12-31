@@ -1,5 +1,10 @@
 # Bean Jam
 
+> **Archived on 31 December 2026.** Bean Jam is finished: it is no longer hosted (jam.slippylabs.com now
+> redirects to the [3D Lab](https://3d.slippylabs.com)) and will not be worked on again. The source is
+> published as-is, read-only, for anyone who wants to run it, learn from it or build on it. Everything
+> needed to run your own copy is under [Running it](#running-it): a static page plus one Node server.
+
 **jam.slippylabs.com**: three-on-three bean basketball in a bouncy stadium. It's a recreation of
 *Fall Guys Crown Jam*, the limited-time Fortnite mode from January 2026, kept as close to the
 original's rules and arena as we could rebuild them from Epic's posts, the in-game rules card and
